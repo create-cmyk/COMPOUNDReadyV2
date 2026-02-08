@@ -1,0 +1,3879 @@
+﻿// COMPOUND v1.3
+// All logic must strictly follow Official Rules v1.3
+/*
+   - 2 players: You (P0) vs CPU (P1)
+   - Deck builder = exact 108
+   - Opening rules: open floor only if first card is Power/Swap/Operation
+   - Freeze/Take openers set shape immediately (not open)
+   - Take stacking: Take1 OR Take2 can respond to Take1/Take2 (your locked rule)
+*/
+
+const SHAPES = ["circle", "triangle", "square", "star"];
+
+// Shape symbols (Unicode) - restore original symbols
+const SHAPE_SYMBOL = {
+  circle: "◯",
+  triangle: "▲",
+  square: "■",
+  star: "★"
+};
+
+const OP_ICON = {
+  add: "+",
+  sub: "-",
+  mul: "×"
+};
+
+// Centralized shape display: returns icon if available, else symbol
+function shapeDisplay(shape) {
+  if (!shape) return "";
+  // Try to use small PNG icon inline if available
+  const iconPaths = {
+    'circle': 'Assets/UI/Icons/Circle Card Icon.png',
+    'triangle': 'Assets/UI/Icons/Triangle Icon.png',
+    'square': 'Assets/UI/Icons/Square Card Icon.png',
+    'star': 'Assets/UI/Icons/Star Card Icon.png'
+  };
+  // For text display, use symbols; for images we'll handle separately
+  return SHAPE_SYMBOL[shape] || shape;
+}
+
+const TYPE_LABEL = {
+  number: "Number",
+  op: "Op",
+  action: "Action",
+  swap: "Swap",
+  power: "Power",
+};
+
+const ACTION_LABEL = { freeze: "Freeze", take1: "Take 1", take2: "Take 2" };
+
+// Music state (industry-standard pattern)
+let musicAudio = null;
+let musicUnlocked = false;
+let currentTrackIndex = -1;
+let lastTrackIndex = -1;
+
+// SFX settings (global for intro audio)
+let sfxEnabled = true;
+let sfxVolume = 70;
+
+// Intro SFX state
+let introTypewritingAudio = null;
+let introStartupAudio = null;
+let introExplosionAudio = null;
+
+// Draw loop detection (to prevent infinite draw cycles)
+let consecutiveDrawCount = 0;
+
+// Sound effects mapping
+const SFX = {
+  gameStart: 'Assets/UI/Sfx/game-start.mp3',
+  draw: 'Assets/UI/Sfx/flipcard.mp3',
+  playCard: 'Assets/UI/Sfx/flipcard.mp3',
+  freeze: 'Assets/UI/Sfx/freeze.mp3',
+  swap: 'Assets/UI/Sfx/swap.mp3',
+  power: 'Assets/UI/Sfx/power.mp3',
+  shapeChange: 'Assets/UI/Sfx/shape change.mp3',
+  win: 'Assets/UI/Sfx/win.mp3',
+  lose: 'Assets/UI/Sfx/lose.mp3',
+  // Intro SFX
+  typewriting: 'Assets/UI/Sfx/typing on keyboard.mp3',
+  startup: 'Assets/UI/Sfx/startup.mp3',
+  explosion: 'Assets/UI/Sfx/explosion-8-bit-9-314693.mp3'
+};
+
+// Play sound effect (does not loop)
+function playSFX(sfxKey) {
+  const enabled = localStorage.getItem('sfx_enabled') !== 'false'; // default true
+  if (!enabled) return;
+  
+  const path = SFX[sfxKey];
+  if (!path) return;
+  
+  const audio = new Audio(path);
+  const volume = parseInt(localStorage.getItem('sfx_volume') || '70');
+  audio.volume = volume / 100;
+  audio.play().catch(err => console.log('SFX play failed:', err));
+}
+
+let logoTimeout = null;
+function showCardIcon(cardType) {
+  const recentLogo = document.getElementById('recentLogo');
+  if (!recentLogo) return;
+  
+  // Clear any existing timeout
+  if (logoTimeout) {
+    clearTimeout(logoTimeout);
+    logoTimeout = null;
+    // Show the logo element
+    recentLogo.style.display = 'block';
+  
+  }
+  
+  // Change to card icon
+  if (cardType === 'power') {
+    recentLogo.src = 'Assets/UI/Globals/Power Icon.png';
+  } else if (cardType === 'swap') {
+    recentLogo.src = 'Assets/UI/Globals/Swap Icon.png';
+  } else if (cardType === 'freeze') {
+    recentLogo.src = 'Assets/UI/Icons/Freeze Icon.png';
+  } else if (cardType === 'take1') {
+    recentLogo.src = 'Assets/UI/Icons/Take 1 Icon.png';
+  } else if (cardType === 'take2') {
+    recentLogo.src = 'Assets/UI/Icons/Take 2 Icon.png';
+  }
+  
+  // After 4 seconds, revert to logo
+  logoTimeout = setTimeout(() => {
+    recentLogo.src = 'Assets/UI/Logo/Logo.png';
+    logoTimeout = null;
+  }, 4000);
+}
+
+const MUSIC_PLAYLIST = [
+  'Assets/UI/Tracks/i-love-my-8-bit-game-console-301272.mp3',
+  'Assets/UI/Tracks/chiptune-arcade-game-music-457939.mp3',
+  'Assets/UI/Tracks/game-8-bit-medium-328397.mp3',
+  'Assets/UI/Tracks/level-ii-short-236120.mp3',
+  'Assets/UI/Tracks/neon-gaming-128925.mp3',
+  'Assets/UI/Tracks/old-computer-game-background-music-for-video-9463.mp3',
+  'Assets/UI/Tracks/retro-arcade-game-music-408074.mp3',
+  'Assets/UI/Tracks/water-chapter-reflections-beneath-368530.mp3'
+];
+
+const ui = {
+  floorCard: document.getElementById("floorCard"),
+  boardFloorStatusBadge: document.getElementById("boardFloorStatusBadge"),
+  floorInfo: document.getElementById("floorInfo"),
+  effectsMeta: document.getElementById("effectsMeta"),
+  opDetail: document.getElementById("opDetail"),
+  opResult: document.getElementById("opResult"),
+  drawBtn: document.getElementById("drawBtn"),
+  grabBtn: document.getElementById("grabBtn"),
+  endBtn: document.getElementById("endBtn"),
+  newBtn: document.getElementById("newBtn"),
+  notice: document.getElementById("notice"),
+  hand: document.getElementById("hand"),
+  handCounter: document.getElementById("handCounter"),
+  log: document.getElementById("log"),
+  clearLogBtn: document.getElementById("clearLogBtn"),
+  turnPill: document.getElementById("turnPill"),
+  dirPill: document.getElementById("dirPill"),
+  deckPill: document.getElementById("deckPill"),
+  recentHistory: document.getElementById("recentHistory"),
+  handPill: document.getElementById("handPill"),
+  // welcome modal will be created dynamically
+};
+
+// Hand carousel state
+let handStartIndex = 0;
+const HAND_VISIBLE_COUNT = 7; // Show 7 cards per view
+let handDisplayOrder = null;
+
+function uid() {
+  return Math.random().toString(16).slice(2) + "-" + Date.now().toString(16);
+}
+
+// Asset manifest cache (loaded at startup)
+let ASSETS = { sfx: {}, cards: {} };
+// Derived icon map (populated after manifest load)
+let ASSET_ICONS = {};
+
+function loadAssets() {
+  return fetch('Assets/manifest.json').then(r => {
+    if (!r.ok) return {};
+    return r.json();
+  }).then(m => {
+    ASSETS = m || { sfx: {}, cards: {} };
+    // Normalize manifest paths to match actual Assets folder casing
+    if (ASSETS && ASSETS.cards) {
+      for (const k of Object.keys(ASSETS.cards)) {
+        const p = ASSETS.cards[k];
+        if (typeof p === 'string' && p.startsWith('assets/')) {
+          ASSETS.cards[k] = 'Assets/' + p.slice('assets/'.length);
+        }
+      }
+    }
+    if (ASSETS && ASSETS.sfx) {
+      for (const k of Object.keys(ASSETS.sfx)) {
+        const p = ASSETS.sfx[k];
+        if (typeof p === 'string' && p.startsWith('assets/')) {
+          ASSETS.sfx[k] = 'Assets/' + p.slice('assets/'.length);
+        }
+      }
+    }
+    // Build a case-insensitive card lookup for safety
+    ASSETS.cardsLower = {};
+    if (ASSETS && ASSETS.cards) {
+      for (const k of Object.keys(ASSETS.cards)) {
+        ASSETS.cardsLower[k.toLowerCase()] = ASSETS.cards[k];
+      }
+    }
+
+    // Build a simple icons map from manifest paths by filename hints
+    ASSET_ICONS = {};
+    try {
+      const vals = Object.values(ASSETS.cards || {});
+      for (const p of vals) {
+        const fn = (p || '').split('/').pop().toLowerCase();
+        if (fn.includes('power')) ASSET_ICONS['power'] = p;
+        if (fn.includes('swap')) ASSET_ICONS['swap'] = p;
+        if (fn.includes('freeze')) ASSET_ICONS['freeze'] = p;
+        if (fn.includes('take')) ASSET_ICONS['take'] = p;
+        if (fn.includes('circle')) ASSET_ICONS['circle'] = p;
+        if (fn.includes('triangle')) ASSET_ICONS['triangle'] = p;
+        if (fn.includes('square')) ASSET_ICONS['square'] = p;
+        if (fn.includes('star')) ASSET_ICONS['star'] = p;
+        if (fn.includes('logo')) ASSET_ICONS['logo'] = p;
+        if (fn.includes('back') && !ASSET_ICONS['back']) ASSET_ICONS['back'] = p;
+      }
+      // Also include UI icon assets (static known paths)
+      const uiBase = 'Assets/UI/Icons/';
+      const uiIcons = {
+        circle: uiBase + 'Circle Card Icon.png',
+        triangle: uiBase + 'Triangle Icon.png',
+        square: uiBase + 'Square Card Icon.png',
+        star: uiBase + 'Star Card Icon.png',
+        freeze: uiBase + 'Freeze Icon.png',
+        take1: uiBase + 'Take 1 Icon.png',
+        take2: uiBase + 'Take 2 Icon.png'
+      };
+      for (const k of Object.keys(uiIcons)) {
+        if (!ASSET_ICONS[k]) ASSET_ICONS[k] = uiIcons[k];
+      }
+      // Logo path
+      if (!ASSET_ICONS['logo']) ASSET_ICONS['logo'] = 'Assets/UI/Logo/Logo.png';
+    } catch (e) {
+      ASSET_ICONS = {};
+    }
+    return ASSETS;
+  }).catch(() => {
+    ASSETS = { sfx: {}, cards: {} };
+    return ASSETS;
+  });
+}
+
+function getAssetPathForCard(card) {
+  if (!card) return null;
+  const key = card.id;
+  if (!key) return null;
+  if (ASSETS && ASSETS.cards && ASSETS.cards[key]) return ASSETS.cards[key];
+  const lowerKey = key.toLowerCase();
+  if (ASSETS && ASSETS.cardsLower && ASSETS.cardsLower[lowerKey]) return ASSETS.cardsLower[lowerKey];
+  return null;
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function buildDeck108() {
+  /** Schema:
+   * { id, type: 'number'|'op'|'action'|'swap'|'power', shape, value, op, action }
+   */
+  const deck = [];
+
+  // Number cards: per shape (0-9) + (1-9)
+  for (const shape of SHAPES) {
+    // first set 0..9
+    for (let v = 0; v <= 9; v++) {
+      // manifest uses: numbers/<shape>/<shape>_<v>(1) for 0 and (2) for other duplicates
+      const suffix = (v === 0) ? '(1)' : '(2)';
+      const id = `numbers/${shape}/${shape}_${v}${suffix}`;
+      deck.push({ id, type: "number", shape, value: v, op: null, action: null });
+    }
+    for (let v = 1; v <= 9; v++) {
+      const id = `numbers/${shape}/${shape}_${v}(2)`;
+      deck.push({ id, type: "number", shape, value: v, op: null, action: null });
+    }
+  }
+
+  for (let i = 0; i < 4; i++) deck.push({ id: 'ops/add/operationcard_add_(4_count)', type: "op", shape: null, value: null, op: "add", action: null });
+  for (let i = 0; i < 4; i++) deck.push({ id: 'ops/subtract/operationcard_subtract_(4_count)', type: "op", shape: null, value: null, op: "sub", action: null });
+  for (let i = 0; i < 4; i++) deck.push({ id: 'ops/multiply/operationcard_multiply_(4_count)', type: "op", shape: null, value: null, op: "mul", action: null });
+
+  // Action cards: per shape freeze/take1/take2 (manifest stores as numbers/<shape>/<shape>_freeze(1), etc)
+  for (const shape of SHAPES) {
+    deck.push({ id: `numbers/${shape}/${shape}_freeze(1)`, type: "action", shape, value: null, op: null, action: "freeze" });
+    deck.push({ id: `numbers/${shape}/${shape}_t1(1)`, type: "action", shape, value: null, op: null, action: "take1" });
+    deck.push({ id: `numbers/${shape}/${shape}_t2(1)`, type: "action", shape, value: null, op: null, action: "take2" });
+  }
+
+  // Swap cards: 4 (global)
+  for (let i = 0; i < 4; i++) deck.push({ id: 'globals/swap/actioncard_swap(4_count)', type: "swap", shape: null, value: null, op: null, action: null });
+
+  // Power cards: 4 (global)
+  for (let i = 0; i < 4; i++) deck.push({ id: 'globals/power/actioncard_power(4_count)', type: "power", shape: null, value: null, op: null, action: null });
+
+  if (deck.length !== 108) throw new Error("Deck build failed: " + deck.length);
+  return deck;
+}
+
+function cardShort(c) {
+  if (!c) return "—";
+  if (c.type === "number") return `${shapeDisplay(c.shape)} ${c.value}`;
+  if (c.type === "op") return `Op ${OP_ICON[c.op]}`;
+  if (c.type === "action") return `${shapeDisplay(c.shape)} ${ACTION_LABEL[c.action]}`;
+  if (c.type === "swap") return `Swap`;
+  if (c.type === "power") return `Power`;
+  return "Card";
+}
+
+let actionSeq = 0;
+
+function logAction(actor, type, payload = {}) {
+  actionSeq += 1;
+  if (state) {
+    state.lastActionSeq = actionSeq;
+    state.lastActionType = type;
+    state.logCount = (state.logCount || 0) + 1;
+  }
+
+  let msg = payload.message;
+  if (!msg) {
+    switch (type) {
+      case 'play':
+        msg = `${actor} plays ${payload.card || 'a card'}.`;
+        break;
+      case 'draw':
+        msg = `${actor} draws ${payload.count || 1}.`;
+        break;
+      case 'takeStack':
+        msg = `${actor} takes ${payload.count || 0} card(s) and loses their turn.`;
+        break;
+      case 'freezeResolve':
+        msg = `${actor} breaks freeze by paying operations!`;
+        break;
+      case 'operationResolve':
+        msg = `${actor} resolves operation.`;
+        break;
+      case 'powerPick':
+        msg = `${actor} sets power shape to ${payload.shape || '—'}.`;
+        break;
+      case 'swapChoice':
+        msg = `${actor} uses swap: ${payload.choice || '—'}.`;
+        break;
+      default:
+        msg = payload.message || `${actor} action: ${type}`;
+        break;
+    }
+  }
+  logLine(msg);
+}
+
+function logLine(msg) {
+  const div = document.createElement("div");
+  div.className = "line";
+  
+  // Icon mapping
+  const ICON_KEY_MAP = {
+    'Power': 'power', 'Swap': 'swap', 'Freeze': 'freeze',
+    'Take 1': 'take1', 'Take2': 'take2', 'Take 2': 'take2',
+    'Circle': 'circle', 'Triangle': 'triangle', 'Square': 'square', 'Star': 'star',
+    'Add': 'add', 'Multiply': 'multiply', 'Subtract': 'subtract'
+  };
+  
+  const ICON_PATHS = {
+    'power': 'Assets/UI/Globals/Power Icon.png',
+    'swap': 'Assets/UI/Globals/Swap Icon.png',
+    'freeze': 'Assets/UI/Icons/Freeze Icon.png',
+    'take1': 'Assets/UI/Icons/Take 1 Icon.png', 'take2': 'Assets/UI/Icons/Take 2 Icon.png',
+    'circle': 'Assets/UI/Icons/Circle Card Icon.png', 'triangle': 'Assets/UI/Icons/Triangle Icon.png',
+    'square': 'Assets/UI/Icons/Square Card Icon.png', 'star': 'Assets/UI/Icons/Star Card Icon.png',
+    'add': 'Assets/UI/Ops/Operation Symbol Add.png',
+    'multiply': 'Assets/UI/Ops/Operation Symbol Multiply.png',
+    'subtract': 'Assets/UI/Ops/Operation Symbol Subtract.png'
+  };
+
+  const icons = [];
+  for (const label in ICON_KEY_MAP) {
+    if (msg.includes(label)) {
+      const key = ICON_KEY_MAP[label];
+      const path = ICON_PATHS[key];
+      if (path) icons.push(path);
+    }
+  }
+
+  try {
+    if (icons.length > 0) {
+      for (const path of icons) {
+        const img = document.createElement('img');
+        // Defensive: skip rendering if path is missing
+        if (!path) continue;
+        img.src = path;
+        img.className = 'logIcon';
+        // Add error handler so single broken icon doesn't crash the log
+        img.onerror = () => {
+          img.style.display = 'none';
+          console.warn('Failed to load log icon:', path);
+        };
+        div.appendChild(img);
+      }
+      const txt = document.createElement('span');
+      txt.textContent = msg;
+      div.appendChild(txt);
+    } else {
+      div.textContent = msg;
+    }
+  } catch(e) {
+    // Fallback: if icon rendering fails for any reason, render text-only
+    console.warn('Error rendering log icons:', e);
+    div.textContent = msg;
+  }
+
+  const oldLines = ui.log.querySelectorAll('.line.newest');
+  oldLines.forEach(l => { 
+    l.classList.remove('newest'); 
+    l.classList.add('old');
+    l.style.fontWeight = 'normal';
+    l.style.color = 'var(--muted)';
+    l.style.textShadow = 'none';
+  });
+  div.classList.add('newest');
+  div.style.textTransform = 'uppercase';
+  div.style.fontWeight = 'bold';
+  div.style.color = 'rgba(52, 211, 153, 0.95)';
+  div.style.textShadow = '0 0 8px rgba(52, 211, 153, 0.5)';
+  ui.log.insertBefore(div, ui.log.firstChild);
+  ui.log.scrollTop = 0;
+}
+function setNotice(msg, tone = "muted") {
+  ui.notice.textContent = msg;
+  ui.notice.style.borderColor =
+    tone === "ok" ? "rgba(52,211,153,.45)" :
+    tone === "warn" ? "rgba(251,191,36,.45)" :
+    tone === "danger" ? "rgba(251,113,133,.45)" :
+    "rgba(255,255,255,.14)";
+}
+
+// Icon path mapping for card types
+function getIconPath(card) {
+  if (!card) return { shape: null, action: null };
+  
+  const icons = { shape: null, action: null };
+  
+  // Shape icons
+  if (card.shape) {
+    const shapeMap = {
+      'circle': 'Assets/UI/Icons/Circle Card Icon.png',
+      'triangle': 'Assets/UI/Icons/Triangle Icon.png',
+      'square': 'Assets/UI/Icons/Square Card Icon.png',
+      'star': 'Assets/UI/Icons/Star Card Icon.png'
+    };
+    icons.shape = shapeMap[card.shape] || null;
+  }
+  
+  // Action/Type icons
+  if (card.type === 'action') {
+    if (card.action === 'freeze') icons.action = 'Assets/UI/Icons/Freeze Icon.png';
+    else if (card.action === 'take1') icons.action = 'Assets/UI/Icons/Take 1 Icon.png';
+    else if (card.action === 'take2') icons.action = 'Assets/UI/Icons/Take 2 Icon.png';
+  } else if (card.type === 'power') {
+    icons.action = 'Assets/UI/Globals/Power Icon.png';
+  } else if (card.type === 'swap') {
+    icons.action = 'Assets/UI/Globals/Swap Icon.png';
+  } else if (card.type === 'op') {
+    const opMap = {
+      'add': 'Assets/UI/Ops/Operation Symbol Add.png',
+      'subtract': 'Assets/UI/Ops/Operation Symbol Subtract.png',
+      'multiply': 'Assets/UI/Ops/Operation Symbol Multiply.png'
+    };
+    icons.action = opMap[card.opType] || null;
+  }
+  
+  return icons;
+}
+
+function getActionLabel(iconType, state) {
+  if (iconType === 'swap' && state.swapActionType) {
+    switch (state.swapActionType) {
+      case 'reverse': return 'REVERSE';
+      case 'hand': return 'HAND';
+      case 'picknew': return 'CARD TRADED';
+    }
+  }
+  if (iconType === 'action' && state.takeActive && state.pendingTakeCount > 0) {
+    return `TAKE ${state.pendingTakeCount}`;
+  }
+  if (iconType === 'operation' && state.pendingOp) {
+    switch (state.pendingOp.opType) {
+      case 'add': return 'ADD';
+      case 'sub': return 'SUBTRACT';
+      case 'mul': return 'MULTIPLY';
+    }
+  }
+  // Check if the floor card is a freeze or power card and this is the action icon
+  if (state.floorCard && iconType === 'action') {
+    if (state.floorCard.type === 'action' && state.floorCard.action === 'freeze') {
+      return 'FREEZE';
+    }
+  }
+  // Power cards use their own type for the power icon
+  if (iconType === 'power' && state.floorCard && state.floorCard.type === 'power') {
+    return 'POWER';
+  }
+  return null;
+}
+
+function getShapeCounts(hand) {
+  const counts = {};
+  SHAPES.forEach(s => counts[s] = 0);
+  hand.forEach(c => {
+    if (c.shape && counts.hasOwnProperty(c.shape)) {
+      counts[c.shape]++;
+    }
+  });
+  return counts;
+}
+
+// Simple in-page choice prompt with buttons. Calls `cb(choice)` with the option key or `null` if canceled.
+function showChoicePrompt(title, options, cb, allowBack = true) {
+  // Create overlay
+  const overlay = document.createElement('div');
+  overlay.style.position = 'fixed';
+  overlay.style.top = '0';
+  overlay.style.left = '0';
+  overlay.style.width = '100%';
+  overlay.style.height = '100%';
+  overlay.style.background = 'rgba(0,0,0,0.85)';
+  overlay.style.display = 'flex';
+  overlay.style.alignItems = 'center';
+  overlay.style.justifyContent = 'center';
+  overlay.style.zIndex = '10000';
+  overlay.style.backdropFilter = 'blur(8px)';
+  
+  // Create box
+  const box = document.createElement('div');
+  box.style.background = 'linear-gradient(180deg, rgba(30,41,59,0.98), rgba(15,23,42,0.98))';
+  box.style.border = '2px solid rgba(94,234,212,0.3)';
+  box.style.borderRadius = '20px';
+  box.style.padding = '32px';
+  box.style.boxShadow = '0 20px 60px rgba(0,0,0,0.5)';
+  box.style.textAlign = 'center';
+  box.style.maxWidth = '360px';
+  box.style.minWidth = '300px';
+  
+  // Logo (smaller)
+  const logo = document.createElement('img');
+  logo.src = 'Assets/UI/Logo/Logo.png';
+  logo.alt = 'COMPOUND';
+  logo.style.maxWidth = '140px';
+  logo.style.display = 'block';
+  logo.style.margin = '0 auto 16px';
+  box.appendChild(logo);
+  
+  // Title
+  const titleEl = document.createElement('div');
+  titleEl.textContent = `OPTIONS (${title.toUpperCase()})`;
+  titleEl.style.fontSize = '18px';
+  titleEl.style.fontWeight = '700';
+  titleEl.style.marginBottom = '24px';
+  titleEl.style.color = '#e2e8f0';
+  titleEl.style.letterSpacing = '0.02em';
+  box.appendChild(titleEl);
+  
+  // Options container
+  const btnWrap = document.createElement('div');
+  btnWrap.style.display = 'flex';
+  btnWrap.style.flexDirection = 'column';
+  btnWrap.style.gap = '10px';
+
+  for (const opt of options) {
+    const btn = document.createElement('button');
+    btn.textContent = opt.label;
+    btn.className = 'btn';
+    btn.style.fontSize = '15px';
+    btn.style.padding = '12px 24px';
+    btn.style.width = '100%';
+    btn.style.cursor = 'pointer';
+    btn.style.background = 'linear-gradient(180deg, rgba(94,234,212,0.25), rgba(94,234,212,0.15))';
+    btn.style.border = '2px solid rgba(94,234,212,0.5)';
+    btn.style.color = '#5eead4';
+    
+    btn.addEventListener('click', () => {
+      document.body.removeChild(overlay);
+      cb(opt.key);
+    });
+    btnWrap.appendChild(btn);
+  }
+
+  if (allowBack) {
+    const back = document.createElement('button');
+    back.textContent = 'Back to Hand';
+    back.className = 'btn';
+    back.style.fontSize = '15px';
+    back.style.padding = '12px 24px';
+    back.style.width = '100%';
+    back.style.cursor = 'pointer';
+    back.style.background = 'rgba(255,255,255,0.05)';
+    back.style.border = '1px solid rgba(255,255,255,0.15)';
+    back.style.color = '#94a3b8';
+    back.addEventListener('click', () => {
+      document.body.removeChild(overlay);
+      cb(null);
+    });
+    btnWrap.appendChild(back);
+  }
+
+  box.appendChild(btnWrap);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+}
+
+function nextIndex(state, fromIndex = state.currentPlayer, steps = 1) {
+  const n = state.players.length;
+  let idx = fromIndex;
+  for (let i = 0; i < steps; i++) idx = (idx + state.direction + n) % n;
+  return idx;
+}
+
+/* -------------------- GAME STATE -------------------- */
+
+function newGameState() {
+  const deck108a = buildDeck108();
+  const deck108b = buildDeck108();
+  const deck = shuffle(deck108a.concat(deck108b));
+
+  // Log deck composition summary for debugging on mobile
+  const counts = { number: 0, op: 0, action: 0, swap: 0, power: 0 };
+  for (const c of deck) {
+    if (counts[c.type] !== undefined) counts[c.type]++;
+  }
+  const players = [
+    { id: 0, name: localStorage.getItem('playerName') || 'Player Uno', isCPU: false },
+    { id: 1, name: "Compound", isCPU: true },
+  ];
+
+  const hands = [[], []];
+  for (let i = 0; i < 7; i++) {
+    hands[0].push(deck.pop());
+    hands[1].push(deck.pop());
+  }
+
+  const floorCard = deck.pop();
+
+  const state = {
+    version: "v1.3",
+    players,
+    hands,
+    drawPile: deck,
+    discardPile: [],
+    discardHistory: [],
+    floorCard,
+
+    floorShape: null,
+    floorNumber: null,
+
+    openingPhase: true,
+    currentPlayer: 0,
+    direction: 1,
+
+    frozen: [false, false],
+    pendingTakeCount: 0,
+    pendingTakeShape: null,
+    lastOperation: null,
+    lastPlayedCard: null,
+    swapSuggestedAtTurn: -1,
+    turnCounter: 0,
+    lastOperationResult: null,
+    lastOperationExpiresAt: null,
+    swapReverseActive: false,
+    swapActionType: null, // 'reverse', 'hand', 'picknew'
+    freezeActive: false,
+    powerActive: false,
+    takeActive: false,
+
+    // pending operation resolution (normal play)
+    pendingOp: null, // { opType, baseNumber }
+    pendingOperation: null, // { byPlayer:'human'|'cpu', opCardId, opType, baseNumber, step:'awaitOperand' }
+
+    // logging / turn guards
+    lastActionSeq: 0,
+    lastActionType: null,
+    logCount: 0,
+    turnStartActionSeq: 0,
+    turnStartLogCount: 0,
+    turnPhase: 'ACTIVE',
+  };
+
+  return state;
+}
+
+let state = null;
+
+/* -------------------- RULE HELPERS -------------------- */
+
+function isOpenFloorCard(c) {
+  if (!c) return false;
+  return c.type === "power" || c.type === "swap" || c.type === "op";
+}
+
+function openerIsAction(c) {
+  return c && c.type === "action" && (c.action === "freeze" || c.action === "take1" || c.action === "take2");
+}
+
+function canPlayNumber(state, card) {
+  if (card.type !== "number") return false;
+  if (state.floorShape == null) return false;
+  return card.shape === state.floorShape;
+}
+
+function canPlayActionNormal(state, card) {
+  if (card.type !== "action") return false;
+  if (state.floorShape == null) return false;
+  return card.shape === state.floorShape;
+}
+
+function canPlayOperation(state, card) {
+  if (card.type !== "op") return false;
+  // Only when a Number card is on the floor (floorNumber exists)
+  return state.floorNumber != null;
+}
+
+function canPlayPower(state, card) {
+  return card.type === "power";
+}
+
+function canPlaySwap(state, card) {
+  return card.type === "swap";
+}
+
+// Special number play: double-number play (2+ same value) anytime floor is a Number and you have matching values.
+// Returns groups of cards with same value (2 or more cards)
+function findDoubleNumberPairs(hand) {
+  const map = new Map();
+  for (const c of hand) {
+    if (c.type !== "number") continue;
+    const key = c.value;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(c);
+  }
+  const groups = [];
+  for (const [v, cards] of map.entries()) {
+    if (cards.length >= 2) {
+      // Return all possible combinations: 2 cards, 3 cards, etc.
+      for (let i = 2; i <= cards.length; i++) {
+        groups.push(cards.slice(0, i));
+      }
+    }
+  }
+  return groups;
+}
+
+function reduceToLastDigit(n) {
+  const v = Math.abs(n);
+  return v % 10;
+}
+
+function resolveOperation(opType, a, b) {
+  if (opType === "add") return reduceToLastDigit(a + b);
+  if (opType === "mul") return reduceToLastDigit(a * b);
+  if (opType === "sub") return reduceToLastDigit(Math.max(a, b) - Math.min(a, b));
+  throw new Error("Unknown opType " + opType);
+}
+
+/* -------------------- SINGLE SOURCE OF TRUTH: LEGAL PLAYS -------------------- */
+/**
+ * ARCHITECTURE: Unified Legality System
+ * 
+ * This system centralizes ALL card legality checks into a single function to prevent
+ * duplicate/conflicting validation logic scattered across UI and CPU code.
+ *
+ * FLOW:
+ * 1. getLegalPlays(state, hand) - Core function that computes what's legal
+ *    - Returns: single (Set of playable cardIds), groups (multi-play options), 
+ *               reasons (Map explaining WHY each card is legal)
+ * 
+ * 2. getLegalMoves(state, playerId) - Wrapper for game loop compatibility
+ *    - Uses getLegalPlays internally
+ *    - Returns legacy format: Array of moves with kind/cardId
+ *
+ * 3. UI Handlers - Only check if move is legal via getLegalMoves
+ *    - renderHand() - Uses plays.single for highlighting
+ *    - Card click handlers - Uses getLegalMoves to validate before applyMove
+ *    - updateCardTracker() - Uses plays.single for badge counts
+ *
+ * 4. CPU AI - Uses getLegalMoves to pick moves
+ *    - cpuChooseMove() calls getLegalMoves(state, pid)
+ *
+ * 5. applyMove() - Executes validated moves (assumes legality already checked)
+ *    - Does NOT re-validate (trust the UI/CPU did this)
+ *    - Handles state mutations and logging
+ *
+ * REASON STRINGS:
+ * - 'shape': Number/action matches floor shape
+ * - 'action': Action matches floor action (freeze-freeze, take-take, etc)
+ * - 'actionMatch': During opening, action matches floor action
+ * - 'numberGroup': Part of a multi-card play (2+ same value)
+ * - 'result': Number matches last operation result
+ * - 'operation': Operation card playable (floor number exists)
+ * - 'power': Power card (always playable when floor ready)
+ * - 'swap': Swap card (always playable when floor ready)
+ *
+ * KEY GUARANTEE: If a card ID is in plays.single or any group, it IS legal to play.
+ */
+
+/**
+ * getLegalPlays(state, hand)
+ * Returns unified legality info:
+ * {
+ *   single: Set(cardId) - cards playable alone with reason tracked
+ *   groups: Array<{value, cardIds, reason}> - number multi-play options
+ *   reasons: Map(cardId, reason) - why each card is legal
+ *   hasAnyMove: boolean - if there's at least one legal play
+ * }
+ */
+function getLegalPlays(state, hand) {
+  const single = new Set();
+  const groups = [];
+  const reasons = new Map();
+
+  // Context: opening phase, pending op, pending take, etc.
+  const inOpeningPhase = state.openingPhase === true;
+  const hasPendingOp = state.pendingOp != null;
+  const hasPendingTake = state.pendingTakeCount > 0;
+  const floorShape = state.floorShape;
+  const floorNumber = state.floorNumber;
+  const floorCard = state.floorCard;
+
+  // ===== PENDING TAKE RESPONSE =====
+  if (hasPendingTake) {
+    for (const c of hand) {
+      if (c.type === "action" && (c.action === "take1" || c.action === "take2")) {
+        single.add(c.id);
+        reasons.set(c.id, "action");
+      }
+    }
+    return { single, groups, reasons, hasAnyMove: single.size > 0 };
+  }
+
+  // ===== OPENING PHASE =====
+  if (inOpeningPhase) {
+    const isOpenFloor = floorCard && (floorCard.type === "power" || floorCard.type === "swap" || floorCard.type === "op");
+    
+    if (isOpenFloor) {
+      // Can play any card except if floor is op and card is op
+      for (const c of hand) {
+        const blocked = floorCard.type === "op" && c.type === "op";
+        if (!blocked) {
+          single.add(c.id);
+          reasons.set(c.id, c.type === "power" || c.type === "swap" ? c.type : "shape");
+        }
+      }
+      return { single, groups, reasons, hasAnyMove: true };
+    }
+
+    // Floor is action: must match action OR shape
+    if (floorCard && (floorCard.action === "freeze" || floorCard.action === "take1" || floorCard.action === "take2")) {
+      for (const c of hand) {
+        let legal = false;
+        let reason = null;
+
+        if (c.type === "action") {
+          const matchAction =
+            (floorCard.action === "freeze" && c.action === "freeze") ||
+            (floorCard.action === "take1" && (c.action === "take1" || c.action === "take2")) ||
+            (floorCard.action === "take2" && (c.action === "take1" || c.action === "take2"));
+          const matchShape = c.shape === floorShape;
+          if (matchAction || matchShape) {
+            legal = true;
+            reason = matchAction ? "actionMatch" : "shape";
+          }
+        } else if (c.type === "number") {
+          if (c.shape === floorShape) {
+            legal = true;
+            reason = "shape";
+          }
+          // Also allow operation result during opening (if not expired)
+          else if (isOperationResultMatchAllowed(state, c)) {
+            const resultActive = state.lastOperationExpiresAt != null && (state.lastOperationExpiresAt > (state.turnCounter || 0));
+            if (resultActive) {
+              legal = true;
+              reason = "result";
+            }
+          }
+        }
+
+        if (legal) {
+          single.add(c.id);
+          reasons.set(c.id, reason);
+        }
+      }
+      return { single, groups, reasons, hasAnyMove: true };
+    }
+
+    // Floor is number: normal start
+  }
+
+  // ===== PENDING OPERATION =====
+  if (hasPendingOp) {
+    for (const c of hand) {
+      if (c.type === "number") {
+        single.add(c.id);
+        reasons.set(c.id, "operation");
+      }
+    }
+    return { single, groups, reasons, hasAnyMove: single.size > 0 };
+  }
+
+  // ===== NORMAL PHASE =====
+  // Double-number play groups: ONLY for floor number or active operation result
+  // Determine which number value allows multi-play
+  let validGroupValueForMultiPlay = null;
+  if (floorCard && floorCard.type === "number" && floorNumber != null) {
+    validGroupValueForMultiPlay = floorNumber;
+  } else if (state.lastOperationResult != null && (state.lastOperation || lastOperationResult)) {
+    // Operation result is active and playable
+    validGroupValueForMultiPlay = state.lastOperationResult;
+  }
+
+  // Build multi-play groups ONLY if we have a valid group value
+  if (validGroupValueForMultiPlay != null) {
+    const numberMap = new Map();
+    for (const c of hand) {
+      if (c.type !== "number") continue;
+      const key = c.value;
+      if (!numberMap.has(key)) numberMap.set(key, []);
+      numberMap.get(key).push(c);
+    }
+
+    // Only create groups for the valid play value
+    if (numberMap.has(validGroupValueForMultiPlay)) {
+      const cards = numberMap.get(validGroupValueForMultiPlay);
+      if (cards.length >= 2) {
+        // All combinations of 2+ cards with this value
+        for (let i = 2; i <= cards.length; i++) {
+          const cardIds = cards.slice(0, i).map(c => c.id);
+          groups.push({ value: validGroupValueForMultiPlay, cardIds, reason: "numberGroup" });
+          
+          // Mark each card as part of a legal group play (add to single too)
+          for (const id of cardIds) {
+            single.add(id);
+            if (!reasons.has(id)) reasons.set(id, "numberGroup");
+          }
+        }
+        
+        // Debug log
+        if (validGroupValueForMultiPlay === floorNumber) {
+          console.log(`[LEGAL_PLAYS] Multi-play groups: floor value ${floorNumber} → ${cards.length} cards, ${groups.length} combinations`);
+        } else {
+          console.log(`[LEGAL_PLAYS] Multi-play groups: operation result ${validGroupValueForMultiPlay} → ${cards.length} cards, ${groups.length} combinations`);
+        }
+      }
+    }
+  }
+
+  // Single plays: numbers (shape match), actions, operations, power, swap
+  for (const c of hand) {
+    let legal = false;
+    let reason = null;
+
+    if (c.type === "number") {
+      // Shape match
+      if (floorShape != null && c.shape === floorShape) {
+        legal = true;
+        reason = "shape";
+      }
+      // Operation result match - BUT check if result has expired
+      else if (isOperationResultMatchAllowed(state, c)) {
+        // Verify result hasn't expired
+        const resultActive = state.lastOperationExpiresAt != null && (state.lastOperationExpiresAt > (state.turnCounter || 0));
+        if (resultActive) {
+          legal = true;
+          reason = "result";
+        }
+      }
+    } else if (c.type === "action") {
+      // Action must match floor shape
+      if (floorShape != null && c.shape === floorShape) {
+        legal = true;
+        reason = "action";
+      }
+    } else if (c.type === "op") {
+      // Operation: only if floor number exists AND you have more than 1 card (need a number to resolve it)
+      if (floorNumber != null && hand.length > 1) {
+        legal = true;
+        reason = "operation";
+      }
+    } else if (c.type === "power") {
+      // Power only playable if floor shape is established
+      if (floorShape != null) {
+        legal = true;
+        reason = "power";
+      }
+    } else if (c.type === "swap") {
+      legal = true;
+      reason = "swap";
+    }
+
+    if (legal) {
+      single.add(c.id);
+      if (!reasons.has(c.id)) reasons.set(c.id, reason);
+    }
+  }
+
+  return {
+    single,
+    groups,
+    reasons,
+    hasAnyMove: single.size > 0 || groups.length > 0
+  };
+}
+
+/* -------------------- LEGAL MOVES (wrapper using getLegalPlays) -------------------- */
+
+function getLegalMoves(state, playerId) {
+  const hand = state.hands[playerId];
+  const moves = [];
+
+  // Special: pendingTake context
+  if (state.pendingTakeCount > 0) {
+    for (const c of hand) {
+      if (c.type === "action" && (c.action === "take1" || c.action === "take2")) {
+        moves.push({ kind: "PLAY", cardId: c.id });
+      }
+    }
+    moves.push({ kind: "DRAW_STACK" });
+    return moves;
+  }
+
+  // Special: opening phase with grab option
+  if (state.openingPhase) {
+    const fc = state.floorCard;
+    if (isOpenFloorCard(fc)) {
+      if ((fc.type === "power" || fc.type === "swap") && state.openingPhase) {
+        moves.push({ kind: "GRAB_OPENING" });
+      }
+    }
+  }
+
+  // Get legal plays from unified source
+  const plays = getLegalPlays(state, hand);
+
+  // Add DRAW always available in normal phase (except when pending op)
+  if (!state.pendingOp && state.pendingTakeCount === 0) {
+    moves.push({ kind: "DRAW" });
+  }
+
+  // Convert single plays
+  for (const cardId of plays.single) {
+    moves.push({ kind: "PLAY", cardId });
+  }
+
+  // Convert group plays to PLAY_DOUBLE format (legacy support)
+  for (const group of plays.groups) {
+    moves.push({ kind: "PLAY_DOUBLE", cardIds: group.cardIds, cards: hand.filter(c => group.cardIds.includes(c.id)) });
+  }
+
+  return moves;
+}
+
+/* -------------------- APPLY MOVE -------------------- */
+
+function removeFromHandById(state, playerId, cardId) {
+  const hand = state.hands[playerId];
+  const idx = hand.findIndex(c => c.id === cardId);
+  if (idx === -1) return null;
+  return hand.splice(idx, 1)[0];
+}
+
+function pushToDiscard(state, card) {
+  if (!card) return;
+  state.discardPile.push(card);
+}
+
+function flipNewFloor(state) {
+  if (state.drawPile.length === 0) {
+    // Simple reshuffle: discard except current floor back into draw
+    const keep = state.floorCard;
+    const pool = state.discardPile.splice(0);
+    shuffle(pool);
+    state.drawPile = pool;
+    state.floorCard = keep;
+    // Silent reshuffle - don't clutter log
+  }
+  const newFloor = state.drawPile.pop() || null;
+  setFloorCard(state, newFloor);
+}
+
+// Maintain a short recent-discard history (most-recent first at end) capped at 4 cards.
+function setFloorCard(state, newCard) {
+  // Ensure discardHistory exists
+  state.discardHistory = state.discardHistory || [];
+
+  const prev = state.floorCard;
+  // If previous floor exists and is different from the new floor, push it into recent history
+  if (prev && prev !== newCard) {
+    state.discardHistory.push(prev);
+  }
+
+  // Set the new floor
+  state.floorCard = newCard;
+
+  // Update floorShape/floorNumber appropriately based on the new floor card type.
+  if (!newCard) {
+    state.floorShape = null;
+    state.floorNumber = null;
+  } else if (newCard.type === 'number') {
+    state.floorShape = newCard.shape;
+    state.floorNumber = newCard.value;
+  } else if (newCard.type === 'action') {
+    // Actions set the shape but do not set a floor number
+    state.floorShape = newCard.shape;
+    state.floorNumber = null;
+  } else {
+    // For op/swap/power, keep existing floorShape/floorNumber (they remain until a number establishes or resolves)
+    // No action here to avoid overwriting shape/number unintentionally.
+  }
+
+  // If discardHistory exceeds cap, move the oldest back into draw pile and shuffle
+  const CAP = 4;
+  if (state.discardHistory.length > CAP) {
+    const excess = state.discardHistory.length - CAP;
+    const toMove = state.discardHistory.splice(0, excess);
+    state.drawPile = state.drawPile.concat(toMove);
+    shuffle(state.drawPile);
+    // Removed noisy log: recycling cards is automatic maintenance
+  }
+}
+
+function establishFloorFromNumber(state, numberCard) {
+  state.floorShape = numberCard.shape;
+  state.floorNumber = numberCard.value;
+  state.openingPhase = false;
+}
+
+function normalizeFloorIfNeeded(state) {
+  // If opening card is a number and floor not set, set it now.
+  if (state.openingPhase && state.floorCard && state.floorCard.type === "number" && state.floorShape == null) {
+    establishFloorFromNumber(state, state.floorCard);
+    logLine(`Opening number sets floor: ${cardShort(state.floorCard)}`);
+  }
+
+  // If opening card is action (freeze/take), set floor shape immediately (no floorNumber until number played)
+  if (state.openingPhase && openerIsAction(state.floorCard) && state.floorShape == null) {
+    state.floorShape = state.floorCard.shape;
+    // floorNumber stays null until a number is played
+    logLine(`Opening action sets floor shape: ${shapeDisplay(state.floorShape)}`);
+  }
+}
+
+function applyMove(state, playerId, move) {
+  const player = state.players[playerId];
+
+  // Turn state machine: lock while resolving
+  if (!state.turnPhase) state.turnPhase = 'ACTIVE';
+  if (state.turnPhase !== 'ACTIVE' && move.kind !== 'UNFREEZE' && move.kind !== 'UNFREEZE_SKIP') {
+    console.warn('[TURN_GUARD] Move attempted while turn is resolving', { move, playerId });
+    return;
+  }
+  state.turnPhase = 'RESOLVING';
+
+  // Auto normalize on entry
+  normalizeFloorIfNeeded(state);
+
+  // If player is frozen at start of their turn, check if they can break freeze
+  if (state.frozen[playerId]) {
+    if (playerId === 0 && move.kind !== "UNFREEZE_SKIP" && move.kind !== "UNFREEZE") {
+      // Check if player can break freeze:
+      // - Has 3 different operations (add, subtract, multiply)
+      // - OR has 2 of the same operation
+      const hand = state.hands[playerId];
+      const ops = hand.filter(c => c.type === 'op');
+      
+      const opCounts = {};
+      ops.forEach(c => {
+        opCounts[c.op] = (opCounts[c.op] || 0) + 1;
+      });
+      const uniqueOps = Object.keys(opCounts).length;
+      const hasTwoSameOp = Object.values(opCounts).some(count => count >= 2);
+      
+      const canUnfreeze = uniqueOps >= 3 || hasTwoSameOp;
+      
+      if (canUnfreeze) {
+        // Player can unfreeze - give them choice
+        state.turnPhase = 'ACTIVE';
+        showChoiceModal("OPTIONS (UNFREEZE)", [
+          { label: "Play Operations to Break Freeze", value: "show", primary: true },
+          { label: "Draw 1 & Skip Turn", value: "skip", cancel: true }
+        ], (choice) => {
+          if (choice === "skip") {
+            applyMove(state, playerId, { kind: "UNFREEZE_SKIP" });
+          } else {
+            // Show cards - player can play operations to unfreeze
+            if (uniqueOps >= 3) {
+              setNotice("Frozen: Play 3 different operations (Add, Subtract, Multiply) to break freeze.", "warn");
+            } else {
+              setNotice("Frozen: Play 2 of the same operation to break freeze.", "warn");
+            }
+            render();
+          }
+        });
+      } else {
+        // Cannot unfreeze - auto draw and skip
+        applyMove(state, playerId, { kind: "UNFREEZE_SKIP" });
+      }
+      return;
+    }
+    
+    if (move.kind === "UNFREEZE_SKIP") {
+      state.frozen[playerId] = false;
+      playSFX('draw'); // SFX: Draw from freeze
+      drawCards(state, playerId, 1);
+      logAction(player.name, 'draw', { message: `${player.name} draws and skips turn.` });
+      endTurn(state);
+      return;
+    }
+    
+    if (move.kind === "UNFREEZE") {
+      // Player unfreezes by paying operations
+      state.frozen[playerId] = false;
+      logAction(player.name, 'freezeResolve', { message: `${player.name} breaks freeze by paying operations!` });
+      // After unfreezing, pass turn to next player
+      endTurn(state);
+      return;
+    }
+    
+    // CPU auto-skips when frozen
+    if (playerId !== 0) {
+      state.frozen[playerId] = false;
+      playSFX('draw'); // SFX: Draw from freeze
+      drawCards(state, playerId, 1);
+      logAction(player.name, 'draw', { message: `${player.name} draws and skips turn.` });
+      endTurn(state);
+      return;
+    }
+  }
+
+  // Resolve take stack
+  // Resolve pending Take
+  if (state.pendingTakeCount > 0) {
+    if (move.kind === "PLAY") {
+      const c = removeFromHandById(state, playerId, move.cardId);
+      if (!c) return;
+      
+      // Reset draw loop counter on any card play (Fix #3)
+      consecutiveDrawCount = 0;
+      
+      // Only allow take1/take2 as responses
+      if (!(c.type === "action" && (c.action === "take1" || c.action === "take2"))) {
+        // invalid: return card back
+        state.hands[playerId].push(c);
+        return;
+      }
+      // add to pending count
+      state.pendingTakeCount += (c.action === "take1" ? 1 : 2);
+      // last take sets the pending shape
+      state.pendingTakeShape = c.shape;
+      setFloorCard(state, c);
+      state.floorShape = c.shape;
+      state.lastPlayedCard = c;
+      pushToDiscard(state, c); // keep history
+      playSFX('playCard'); // SFX: Take stacked
+      logAction(player.name, 'play', { message: `${player.name} stacks ${ACTION_LABEL[c.action]} (pending=${state.pendingTakeCount}).` });
+      endTurn(state);
+      return;
+    }
+
+    if (move.kind === "DRAW_STACK") {
+      playSFX('draw'); // SFX: Draw from take stack
+      drawCards(state, playerId, state.pendingTakeCount);
+      logAction(player.name, 'takeStack', { message: `${player.name} takes ${state.pendingTakeCount} card(s) and loses their turn.` });
+      // After drawing, CLEAR pendingTakeCount and set floorShape to pendingTakeShape
+      const shape = state.pendingTakeShape;
+      state.pendingTakeCount = 0;
+      state.pendingTakeShape = null;
+      state.takeActive = false;
+      if (shape != null) state.floorShape = shape; // Lock shape to pendingTakeShape
+      state.lastTakePlayerId = null; // Clear taker tracking
+      // Immediately advance to next player (auto-resolution: no extra click needed)
+      endTurn(state);
+      return;
+    }
+
+    // default fallback
+    return;
+  }
+
+  // Opening grab
+  if (move.kind === "GRAB_OPENING") {
+    if (!state.openingPhase) return;
+    const fc = state.floorCard;
+    if (!(fc && (fc.type === "power" || fc.type === "swap"))) return;
+
+    state.hands[playerId].push(fc);
+    logAction(player.name, 'draw', { message: `${player.name} grabs opening ${cardShort(fc)} (now 8 cards) and loses turn.` });
+    // Add grabbed card to history before dealing new floor
+    state.discardHistory = state.discardHistory || [];
+    state.discardHistory.push(fc);
+    // Clear floor reference and flip new card
+    state.floorCard = null;
+    flipNewFloor(state);
+    endTurn(state); // next player becomes Hand
+    return;
+  }
+
+  if (move.kind === "SWAP_BURN") {
+    // Discard Swap to draw bottom card. This is a turn-ending action.
+    playSFX('swap'); // SFX: Swap burn
+    state.swapActionType = 'picknew';
+    if (state.drawPile.length === 0) {
+      const keep = state.floorCard;
+      const pool = state.discardPile.splice(0);
+      shuffle(pool);
+      state.drawPile = pool;
+      state.floorCard = keep;
+      // Silent reshuffle
+    }
+    const bottom = state.drawPile.shift();
+    if (bottom) {
+      state.hands[playerId].push(bottom);
+      logAction(player.name, 'swapChoice', { message: `${player.name} uses SWAP: burned and drew bottom card.` });
+    } else {
+      logAction(player.name, 'swapChoice', { message: `${player.name} burns Swap but bottom draw failed.` });
+    }
+    endTurn(state);
+    return;
+  }
+
+  if (move.kind === "DRAW") {
+    drawCards(state, playerId, 1);
+    logAction(player.name, 'draw', { message: `${player.name} draws 1.` });
+    
+    // Clear pending operation if player draws instead of resolving (Fix #4)
+    if (state.pendingOp || state.pendingOperation) {
+      state.pendingOp = null;
+      state.pendingOperation = null;
+      console.log(`[DRAW] Cleared pending operation for ${player.name}`);
+    }
+    
+    // Track consecutive draws for deadlock detection (Fix #3)
+    consecutiveDrawCount++;
+    if (consecutiveDrawCount >= 6) {
+      console.warn('[DRAW_LOOP] 6 consecutive draws detected, flipping new floor card to break cycle');
+      flipNewFloor(state);
+      logAction('System', 'draw', { message: 'Floor card refreshed after draw loop.' });
+      consecutiveDrawCount = 0;
+    }
+    
+    endTurn(state);
+    return;
+  }
+
+  if (move.kind === "PLAY_DOUBLE") {
+    // Multiple number cards with same value. Last card played sets shape.
+    // Reset draw loop counter on any card play (Fix #3)
+    consecutiveDrawCount = 0;
+    
+    const cards = move.cardIds.map(id => removeFromHandById(state, playerId, id));
+    if (cards.some(c => !c)) {
+      // Return all cards if any missing
+      cards.filter(c => c).forEach(c => state.hands[playerId].push(c));
+      return;
+    }
+    
+    // Validate all cards are numbers with same value
+    const value = cards[0].value;
+    if (!cards.every(c => c.type === "number" && c.value === value)) {
+      cards.forEach(c => state.hands[playerId].push(c));
+      return;
+    }
+    
+    // Floor must be a number to allow this
+    if (!(state.floorCard && state.floorCard.type === "number" && state.floorNumber != null)) {
+      cards.forEach(c => state.hands[playerId].push(c));
+      return;
+    }
+
+    // Require the value to match the floorNumber
+    if (value !== state.floorNumber) {
+      cards.forEach(c => state.hands[playerId].push(c));
+      return;
+    }
+
+    // Get unique shapes from the cards
+    const shapes = [...new Set(cards.map(c => c.shape))];
+    
+    // Log multi-number play details
+    const shapesList = shapes.map(s => shapeDisplay(s)).join(', ');
+    const valuesList = cards.map(c => c.value).join(',');
+    logAction(player.name, 'play', {
+      message: `${player.name} plays ${cards.length} cards: ${valuesList} (mixed shapes: ${shapesList})`
+    });
+
+    // If player is human and multiple shapes available, ask which shape to set
+    if (!state.players[playerId].isCPU && shapes.length > 1) {
+      const handCounts = getShapeCounts(state.hands[playerId]);
+      const opts = shapes.map(s => ({ key: s, label: `${shapeDisplay(s)} ${s} (${handCounts[s]} cards)` }));
+      
+      // Set turnPhase to ACTIVE before showing prompt to prevent blocking (Fix: Multi-play blocking)
+      state.turnPhase = 'ACTIVE';
+      
+      showChoicePrompt('Choose shape to set', opts, (chosenShape) => {
+        if (!chosenShape) {
+          // Back to hand
+          cards.forEach(c => state.hands[playerId].push(c));
+          render();
+          return;
+        }
+        
+        // Apply the double play
+        playSFX('playCard');
+        cards.forEach(c => pushToDiscard(state, c));
+        const lastCard = cards.find(c => c.shape === chosenShape) || cards[cards.length - 1];
+        setFloorCard(state, lastCard);
+        state.floorShape = chosenShape;
+        state.floorNumber = value;
+        state.openingPhase = false;
+        state.lastPlayedCard = lastCard;
+        logAction(player.name, 'play', { message: `Floor set to ${shapeDisplay(chosenShape)} ${value}.` });
+        if (state.hands[playerId].length === 0) return win(state, playerId);
+        endTurn(state);
+      }, true);
+      return;
+    }
+    
+    // CPU or single shape: use last card's shape
+    playSFX('playCard');
+    cards.forEach(c => pushToDiscard(state, c));
+    const lastCard = cards[cards.length - 1];
+    setFloorCard(state, lastCard);
+    state.floorShape = lastCard.shape;
+    state.floorNumber = value;
+    state.openingPhase = false;
+    state.lastPlayedCard = lastCard;
+    logAction(player.name, 'play', { message: `Floor set to ${shapeDisplay(lastCard.shape)} ${value}.` });
+    if (state.hands[playerId].length === 0) return win(state, playerId);
+    endTurn(state);
+    return;
+  }
+
+  if (move.kind === "PLAY") {
+    // Clear swap reverse flag when a new card is played
+    state.swapReverseActive = false;
+    state.swapActionType = null;
+    state.freezeActive = false;
+    state.powerActive = false;
+    state.takeActive = false;
+    
+    // Reset draw loop counter on any card play (Fix #3)
+    consecutiveDrawCount = 0;
+    
+    const c = removeFromHandById(state, playerId, move.cardId);
+    if (!c) return;
+
+    // Opening: if opener is action and floor not open, enforce match action OR shape OR draw.
+    if (state.openingPhase && openerIsAction(state.floorCard)) {
+      const opener = state.floorCard;
+      const matchShape = (c.shape != null && c.shape === opener.shape);
+
+      let matchAction = false;
+      if (c.type === "action") {
+        matchAction =
+          (opener.action === "freeze" && c.action === "freeze") ||
+          (opener.action === "take1" && (c.action === "take1" || c.action === "take2")) ||
+          (opener.action === "take2" && (c.action === "take1" || c.action === "take2")); // corrected rule
+      }
+
+      if (!(matchShape || matchAction)) {
+        // invalid play in this opener context
+        state.hands[playerId].push(c);
+        setNotice("Opening action: you must match action type OR shape, or draw.", "warn");
+        render();
+        return;
+      }
+    }
+
+    // Pending operation: must be a number
+    if (state.pendingOp) {
+      const owner = state.pendingOperation?.byPlayer;
+      const actor = playerId === 0 ? 'You' : state.players[playerId].name;
+      const actorType = playerId === 0 ? 'human' : 'cpu';
+      if (owner && owner !== actorType) {
+        // Prevent resolving someone else's pending operation
+        state.hands[playerId].push(c);
+        setNotice("You cannot resolve the opponent's Operation.", "warn");
+        render();
+        return;
+      }
+      if (c.type !== "number") {
+        state.hands[playerId].push(c);
+        setNotice("You must play a Number to resolve the Operation.", "warn");
+        render();
+        return;
+      }
+      const { opType, baseNumber } = state.pendingOp;
+      const result = resolveOperation(opType, baseNumber, c.value);
+      state.pendingOp = null;
+      state.pendingOperation = null;
+      
+      // Reset draw loop counter on successful play (Fix #3)
+      consecutiveDrawCount = 0;
+      
+      // Move resolving number to discard and make it the new floor (last card to close operation)
+      pushToDiscard(state, c);
+      setFloorCard(state, c);
+      state.lastPlayedCard = c;
+      state.floorShape = c.shape;
+      // The floor's numeric value is the resolving card's value
+      state.floorNumber = c.value;
+      state.openingPhase = false;
+
+      // Also record the operation result separately so players may play the result-match option
+      state.lastOperation = { opType: opType, a: baseNumber, b: c.value, result: result };
+      state.lastOperationResult = result;
+      lastOperationResult = result;
+      // Set expiry so this operation result is available for the next player (expire after their turn)
+      state.lastOperationExpiresAt = (state.turnCounter || 0) + 2;
+
+      // Log operation resolution with full detail
+      const player = state.players.find(p => p.id === playerId);
+      const opSymbol = OP_ICON[opType] || opType;
+      logAction(player.name, 'operationResolve', {
+        message: `${player.name} resolves: ${baseNumber} ${opSymbol} ${c.value} = ${result} → Floor: ${shapeDisplay(c.shape)} ${c.value}`
+      });
+
+      if (state.hands[playerId].length === 0) return win(state, playerId);
+      endTurn(state);
+      return;
+    }
+
+    // Normal validation by card type
+    if (c.type === "number") {
+      // If floorShape is not set yet (opening op or action), allow number to establish.
+      if (state.floorShape == null && state.openingPhase) {
+        // This is the first number establishing the floor after open floor.
+        pushToDiscard(state, c);
+        setFloorCard(state, c);
+        state.lastPlayedCard = c;
+        establishFloorFromNumber(state, c);
+        logAction(player.name, 'play', { message: `${player.name} sets floor with ${cardShort(c)}.` });
+        if (state.hands[playerId].length === 0) return win(state, playerId);
+        endTurn(state);
+        return;
+      }
+
+      if (!canPlayNumber(state, c) && !isOperationResultMatchAllowed(state, c)) {
+        state.hands[playerId].push(c);
+        setNotice("Not playable: Number must match Floor Shape (unless result-match).", "warn");
+        state.turnPhase = 'ACTIVE';
+        render();
+        return;
+      }
+
+      // If this is an operation-result match (special case), play it as a normal number: it becomes the new floor.
+      if (isOperationResultMatchAllowed(state, c)) {
+        // Verify result hasn't expired before allowing play (Fix #2)
+        const resultActive = state.lastOperationExpiresAt != null && (state.lastOperationExpiresAt > (state.turnCounter || 0));
+        if (!resultActive) {
+          state.hands[playerId].push(c);
+          setNotice("Operation result has expired. Number must match Floor Shape.", "warn");
+          state.turnPhase = 'ACTIVE';
+          render();
+          return;
+        }
+        
+        pushToDiscard(state, c);
+        setFloorCard(state, c);
+        state.lastPlayedCard = c;
+        state.floorShape = c.shape;
+        state.floorNumber = c.value;
+        
+        // Consume the special result-match state
+        lastOperationResult = null;
+        state.lastOperation = null;
+        state.lastOperationExpiresAt = null;
+        state.lastOperationResult = null;
+        
+        // Reset draw loop counter on successful play (Fix #3)
+        consecutiveDrawCount = 0;
+        
+        logAction(player.name, 'play', { message: `${player.name} plays ${cardShort(c)} (result match).` });
+        if (state.hands[playerId].length === 0) return win(state, playerId);
+        endTurn(state);
+        return;
+      }
+
+      // Normal number play becomes the new floor
+      pushToDiscard(state, c);
+      setFloorCard(state, c);
+      state.lastPlayedCard = c;
+      state.floorShape = c.shape;
+      if (state.floorNumber == null) state.floorNumber = c.value;
+      state.openingPhase = false;
+      
+      // Reset draw loop counter on successful play (Fix #3)
+      consecutiveDrawCount = 0;
+      
+      logAction(player.name, 'play', { message: `${player.name} plays ${cardShort(c)}.` });
+      if (state.hands[playerId].length === 0) return win(state, playerId);
+      endTurn(state);
+      return;
+    }
+
+    if (c.type === "op") {
+      if (!canPlayOperation(state, c)) {
+        // During opening, operations are illegal if no floor number is set.
+        if (state.openingPhase && state.floorNumber == null) {
+          state.hands[playerId].push(c);
+          setNotice("Operations are not allowed during opening when floor has no Number.", "warn");
+          state.turnPhase = 'ACTIVE';
+          render();
+          return;
+        }
+        state.hands[playerId].push(c);
+        setNotice("Operation can only be played when a Number is on the floor.", "warn");
+        state.turnPhase = 'ACTIVE';
+        render();
+        return;
+      }
+
+      // Play operation: go to pending resolve with a number. Operation should become visible floor.
+      pushToDiscard(state, c);
+      setFloorCard(state, c);
+      state.lastPlayedCard = c;
+      state.pendingOp = { opType: c.op, baseNumber: state.floorNumber };
+      state.pendingOperation = {
+        byPlayer: state.players[playerId].isCPU ? 'cpu' : 'human',
+        opCardId: c.id,
+        opType: c.op,
+        baseNumber: state.floorNumber,
+        step: 'awaitOperand'
+      };
+      logAction(player.name, 'play', { message: `${player.name} plays Operation ${OP_ICON[c.op]} — must now play a Number.` });
+      playSFX('playCard'); // SFX: Operation played
+      
+      // Check if player was frozen and if they just broke freeze with operations
+      if (state.frozen[playerId]) {
+        // Count operations in discard (paid for unfreeze)
+        const discardOps = state.discardPile.filter(card => card.type === 'op');
+        const opCounts = {};
+        discardOps.forEach(card => {
+          opCounts[card.op] = (opCounts[card.op] || 0) + 1;
+        });
+        const uniqueOps = Object.keys(opCounts).length;
+        const hasTwoSameOp = Object.values(opCounts).some(count => count >= 2);
+        
+        if (uniqueOps >= 3 || hasTwoSameOp) {
+          // Player broke freeze - resolve it
+          applyMove(state, playerId, { kind: "UNFREEZE" });
+          return;
+        }
+      }
+      
+      // Turn does NOT end until resolved; keep current player.
+      state.turnPhase = 'ACTIVE';
+      render();
+      // If CPU played the operation, prompt CPU to resolve it immediately.
+      if (state.players[state.currentPlayer].isCPU) maybeCPUTurn();
+      return;
+    }
+
+    if (c.type === "action") {
+      // When pendingTakeCount > 0, only Take1/Take2 are legal (enforced by getLegalMoves)
+      // No need to clear pending state here - it persists until someone draws it
+
+      // If floorShape exists, action must match shape (normal). During opening action handling, match already enforced.
+      if (!state.openingPhase && !canPlayActionNormal(state, c)) {
+        state.hands[playerId].push(c);
+        setNotice("Action must match Floor Shape.", "warn");
+        render();
+        return;
+      }
+
+      pushToDiscard(state, c);
+      setFloorCard(state, c);
+      state.lastPlayedCard = c;
+      state.floorShape = c.shape;
+      state.openingPhase = false;
+
+      if (c.action === "freeze") {
+        playSFX('freeze'); // SFX: Freeze
+        showCardIcon('freeze');
+        const target = nextIndex(state, playerId, 1);
+        state.frozen[target] = true;
+        state.freezeActive = true;
+        const targetPlayer = state.players[target];
+        logAction(player.name, 'play', { message: `${player.name} plays Freeze ${shapeDisplay(c.shape)} → ${targetPlayer.name} is frozen!` });
+        playSFX('draw'); // SFX: Draw from freeze
+        drawCards(state, target, 1); // immediate draw per your rules
+      }
+
+      if (c.action === "take1" || c.action === "take2") {
+        // Start / add pending take
+        const amt = (c.action === "take1" ? 1 : 2);
+        showCardIcon(c.action);
+        state.pendingTakeCount += amt;
+        state.pendingTakeShape = c.shape;
+        state.takeActive = true;
+        logAction(player.name, 'play', { message: `${player.name} plays ${ACTION_LABEL[c.action]} ${shapeDisplay(c.shape)} (pending=${state.pendingTakeCount}).` });
+        // record who played the last take so we can return turn to them if opponent draws the stack
+        state.lastTakePlayerId = playerId;
+        playSFX('playCard'); // SFX: Take
+      }
+
+      if (state.hands[playerId].length === 0) {
+        // In your rules: take cards can be winning if legally played; we allow it here.
+        return win(state, playerId);
+      }
+
+      endTurn(state);
+      return;
+    }
+
+    if (c.type === "power") {
+      logAction(player.name, 'play', { message: `${player.name} plays POWER.` });
+      // Human: show clickable shape choices; CPU chooses randomly
+      if (!state.players[playerId].isCPU) {
+        const handCounts = getShapeCounts(state.hands[playerId]);
+        const opts = SHAPES.map(s => ({ key: s, label: `${shapeDisplay(s)} ${s} (${handCounts[s]} cards available)` }));
+        
+        // Set turnPhase to ACTIVE before showing prompt to prevent blocking (Fix: POWER card blocking)
+        state.turnPhase = 'ACTIVE';
+        
+        showChoicePrompt('Choose new power shape', opts, (choice) => {
+          if (!choice) {
+            // back to hand
+            state.hands[playerId].push(c);
+            state.turnPhase = 'ACTIVE';
+            render();
+            return;
+          }
+          playSFX('power'); // SFX: Power
+          showCardIcon('power');
+          c.shape = choice;
+          // Safety: ensure card is removed from hand before resolving power
+          state.hands[playerId] = state.hands[playerId].filter(card => card.id !== c.id);
+          pushToDiscard(state, c);
+          setFloorCard(state, c);
+          state.powerActive = true;
+          state.floorShape = choice;
+          state.openingPhase = false;
+          logAction(player.name, 'powerPick', { message: `${player.name} sets POWER shape to ${shapeDisplay(choice)}.` });
+          if (state.hands[playerId].length === 0) return win(state, playerId);
+          endTurn(state);
+        }, true);
+        return;
+      }
+
+      // CPU: random shape
+      playSFX('power'); // SFX: Power
+      showCardIcon('power');
+      const cpuShape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
+      c.shape = cpuShape;
+      // Safety: ensure card is removed from hand before resolving power
+      state.hands[playerId] = state.hands[playerId].filter(card => card.id !== c.id);
+      pushToDiscard(state, c);
+      setFloorCard(state, c);
+      state.floorShape = cpuShape;
+      state.openingPhase = false;
+      logAction(player.name, 'powerPick', { message: `${player.name} sets POWER shape to ${shapeDisplay(cpuShape)}.` });
+      if (state.hands[playerId].length === 0) return win(state, playerId);
+      endTurn(state);
+      return;
+    }
+
+    if (c.type === "swap") {
+      // Minimal swap implementation:
+      // - If any opponent has exactly 2 cards, swap with them; else reverse direction.
+      const opp = state.players.find(p => p.id !== playerId);
+      const oppHandSize = state.hands[opp.id].length;
+      logAction(player.name, 'play', { message: `${player.name} plays SWAP.` });
+
+      // Human player: show clickable options and allow returning card to hand
+      if (!state.players[playerId].isCPU) {
+        const opts = [];
+        if (oppHandSize === 2) opts.push({ key: 'swap', label: 'Swap (charged)' });
+        opts.push({ key: 'reverse', label: 'Reverse direction' });
+        opts.push({ key: 'bottom', label: 'Discard Swap and draw bottom (keep turn)' });
+
+        // Set turnPhase to ACTIVE before showing prompt to prevent blocking (Fix: SWAP card blocking)
+        state.turnPhase = 'ACTIVE';
+        
+        showChoicePrompt('Swap options', opts, (choice) => {
+          if (!choice) {
+            // back to hand
+            state.hands[playerId].push(c);
+            state.turnPhase = 'ACTIVE';
+            render();
+            return;
+          }
+
+          // For 'bottom' choice: use SWAP_BURN (non-play action)
+          if (choice === 'bottom') {
+            // Discard the Swap card (remove from hand)
+            pushToDiscard(state, c);
+            // Call SWAP_BURN to draw bottom without modifying floor state
+            applyMove(state, playerId, { kind: 'SWAP_BURN' });
+            return;
+          }
+
+          // For 'swap' and 'reverse': treat as a play (don't set swap card on floor)
+          playSFX('swap'); // SFX: Swap
+          showCardIcon('swap');
+          pushToDiscard(state, c);
+          state.openingPhase = false;
+
+          if (choice === 'swap') {
+            [state.hands[playerId], state.hands[opp.id]] = [state.hands[opp.id], state.hands[playerId]];
+            state.swapActionType = 'hand';
+            logAction(player.name, 'swapChoice', { message: `${player.name} uses SWAP: swapped hands with ${opp.name}.` });
+            if (state.hands[playerId].length === 0) {
+              logAction(player.name, 'swapChoice', { message: `${player.name} cannot win on Swap. (Prototype keeps game going.)` });
+              drawCards(state, playerId, 1);
+            }
+            endTurn(state);
+            return;
+          }
+
+          if (choice === 'reverse') {
+            playSFX('swap');
+            state.direction *= -1;
+            state.swapReverseActive = true;
+            state.swapActionType = 'reverse';
+            state.openingPhase = false;
+            logAction(player.name, 'swapChoice', { message: `${player.name} uses SWAP: direction reversed.` });
+            endTurn(state);
+            return;
+          }
+        }, true);
+        return;
+      }
+
+      // CPU behavior: keep previous logic (treat as play)
+      playSFX('swap'); // SFX: Swap
+      showCardIcon('swap');
+      pushToDiscard(state, c);
+      state.openingPhase = false;
+
+      if (oppHandSize === 2) {
+        [state.hands[playerId], state.hands[opp.id]] = [state.hands[opp.id], state.hands[playerId]];
+        state.swapActionType = 'hand';
+        logAction(player.name, 'swapChoice', { message: `${player.name} uses SWAP: swapped hands with ${opp.name}.` });
+      } else {
+        // Reverse direction without replacing floor card
+        state.direction *= -1;
+        state.swapReverseActive = true;
+        state.swapActionType = 'reverse';
+        logAction(player.name, 'swapChoice', { message: `${player.name} uses SWAP: direction reversed.` });
+      }
+
+      if (state.hands[playerId].length === 0) {
+        logAction(player.name, 'swapChoice', { message: `${player.name} cannot win on Swap. (Prototype keeps game going.)` });
+        drawCards(state, playerId, 1);
+      }
+
+      endTurn(state);
+      return;
+    }
+
+    // fallback
+    state.hands[playerId].push(c);
+  }
+}
+
+let lastOperationResult = null;
+function isOperationResultMatchAllowed(state, numberCard) {
+  // v1.3: after an operation resolves, if you hold the result number you may play it regardless of shape.
+  // We consider both the state-held result and global variable to be safe.
+  const res = (state.lastOperationResult != null) ? state.lastOperationResult : lastOperationResult;
+  if (res == null) return false;
+  return numberCard.type === "number" && numberCard.value === res;
+}
+
+function drawCards(state, playerId, n) {
+  for (let i = 0; i < n; i++) {
+    if (state.drawPile.length === 0) {
+      // reshuffle discard excluding current floor card (simple)
+      const keep = state.floorCard;
+      const pool = state.discardPile.splice(0);
+      shuffle(pool);
+      state.drawPile = pool;
+      state.floorCard = keep;
+      // Silent reshuffle
+    }
+    const c = state.drawPile.pop();
+    if (c) state.hands[playerId].push(c);
+  }
+}
+
+function endTurn(state) {
+  // Guard: ensure at least one action + log occurred this turn
+  const prevActionSeq = state.turnStartActionSeq || 0;
+  const prevLogCount = state.turnStartLogCount || 0;
+  if (state.lastActionSeq === prevActionSeq || state.logCount === prevLogCount) {
+    console.warn('[TURN_GUARD] No action/log detected before endTurn()', {
+      currentPlayer: state.currentPlayer,
+      lastActionSeq: state.lastActionSeq,
+      prevActionSeq,
+      logCount: state.logCount,
+      prevLogCount,
+      pendingOp: state.pendingOp,
+      pendingOperation: state.pendingOperation,
+      floorCard: state.floorCard
+    });
+  }
+
+  // If an operation just resolved, we should store lastOperationResult for the "result match" exception.
+  // We update lastOperationResult when pendingOp is cleared inside resolution. Here we infer it from floorNumber when last move was op.
+  // For simplicity, we always set it when floorNumber exists and last floor change was via operation resolution (not tracked). Minimal.
+  // You can later add a flag.
+  // We'll keep lastOperationResult as floorNumber for 1 cycle if last action was op; in this prototype: only set when pendingOp resolved.
+  // (So update there.)
+  // advance turn counter and current player
+  state.turnCounter = (state.turnCounter || 0) + 1;
+  state.currentPlayer = nextIndex(state, state.currentPlayer, 1);
+
+  // Mark start of next turn
+  state.turnStartActionSeq = state.lastActionSeq || 0;
+  state.turnStartLogCount = state.logCount || 0;
+  state.turnPhase = 'ACTIVE';
+
+  // expire last operation result after its window
+  if (state.lastOperationExpiresAt != null && state.turnCounter >= state.lastOperationExpiresAt) {
+    state.lastOperation = null;
+    state.lastOperationExpiresAt = null;
+    state.lastOperationResult = null;
+    lastOperationResult = null;
+  }
+
+  render();
+  maybeCPUTurn();
+}
+
+function win(state, playerId) {
+  setNotice(`${state.players[playerId].name} wins!`, "ok");
+  ui.drawBtn.disabled = true;
+  if (ui.endBtn) ui.endBtn.disabled = true;
+  
+  // Show win/lose modal
+  const isPlayer = playerId === 0;
+  showGameOverModal(isPlayer);
+}
+
+function showGameOverModal(playerWon) {
+  playSFX(playerWon ? 'win' : 'lose'); // SFX: Win or Lose
+  
+  // Stop music on game end (UI-only, no gameplay impact)
+  if (musicAudio) {
+    musicAudio.pause();
+  }
+  
+  const overlay = document.createElement('div');
+  overlay.className = 'modalOverlay';
+  overlay.style.backgroundColor = 'rgba(0,0,0,0.85)';
+  
+  const box = document.createElement('div');
+  box.className = 'modalBox';
+  box.style.textAlign = 'center';
+  box.style.maxWidth = '400px';
+  
+  // Logo
+  const logo = document.createElement('img');
+  logo.src = 'Assets/UI/Logo/Logo.png';
+  logo.alt = 'COMPOUND';
+  logo.style.maxWidth = '260px';
+  logo.style.display = 'block';
+  logo.style.margin = '0 auto 20px';
+  box.appendChild(logo);
+  
+  // Message
+  const message = document.createElement('div');
+  message.style.fontSize = '32px';
+  message.style.fontWeight = '900';
+  message.style.marginBottom = '24px';
+  message.style.textTransform = 'uppercase';
+  message.style.letterSpacing = '0.05em';
+  
+  if (playerWon) {
+    message.textContent = 'You Win!';
+    message.style.color = '#5eead4';
+    message.style.textShadow = '0 0 20px rgba(94,234,212,0.6)';
+  } else {
+    message.textContent = 'You Lose!';
+    message.style.color = '#fb7185';
+    message.style.textShadow = '0 0 20px rgba(251,113,133,0.5)';
+  }
+  box.appendChild(message);
+  
+  // Try Again button
+  const tryAgainBtn = document.createElement('button');
+  tryAgainBtn.textContent = 'Try Again';
+  tryAgainBtn.className = 'btn primary';
+  tryAgainBtn.style.fontSize = '16px';
+  tryAgainBtn.style.padding = '12px 32px';
+  tryAgainBtn.onclick = () => {
+    document.body.removeChild(overlay);
+    startNewGame();
+  };
+  box.appendChild(tryAgainBtn);
+  
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+}
+
+// Custom modal for gameplay choices
+function showChoiceModal(title, options, callback) {
+  // Create overlay
+  const overlay = document.createElement('div');
+  overlay.style.position = 'fixed';
+  overlay.style.top = '0';
+  overlay.style.left = '0';
+  overlay.style.width = '100%';
+  overlay.style.height = '100%';
+  overlay.style.background = 'rgba(0,0,0,0.85)';
+  overlay.style.display = 'flex';
+  overlay.style.alignItems = 'center';
+  overlay.style.justifyContent = 'center';
+  overlay.style.zIndex = '10000';
+  overlay.style.backdropFilter = 'blur(8px)';
+  
+  // Create box
+  const box = document.createElement('div');
+  box.style.background = 'linear-gradient(180deg, rgba(30,41,59,0.98), rgba(15,23,42,0.98))';
+  box.style.border = '2px solid rgba(94,234,212,0.3)';
+  box.style.borderRadius = '20px';
+  box.style.padding = '32px';
+  box.style.boxShadow = '0 20px 60px rgba(0,0,0,0.5)';
+  box.style.textAlign = 'center';
+  box.style.maxWidth = '360px';
+  box.style.minWidth = '300px';
+  
+  // Logo (smaller)
+  const logo = document.createElement('img');
+  logo.src = 'Assets/UI/Logo/Logo.png';
+  logo.alt = 'COMPOUND';
+  logo.style.maxWidth = '140px';
+  logo.style.display = 'block';
+  logo.style.margin = '0 auto 16px';
+  box.appendChild(logo);
+  
+  // Title
+  const titleEl = document.createElement('div');
+  titleEl.textContent = title;
+  titleEl.style.fontSize = '18px';
+  titleEl.style.fontWeight = '700';
+  titleEl.style.marginBottom = '24px';
+  titleEl.style.color = '#e2e8f0';
+  titleEl.style.letterSpacing = '0.02em';
+  box.appendChild(titleEl);
+  
+  // Options container
+  const optionsContainer = document.createElement('div');
+  optionsContainer.style.display = 'flex';
+  optionsContainer.style.flexDirection = 'column';
+  optionsContainer.style.gap = '10px';
+  
+  options.forEach(option => {
+    const btn = document.createElement('button');
+    btn.textContent = option.label;
+    btn.className = 'btn';
+    btn.style.fontSize = '15px';
+    btn.style.padding = '12px 24px';
+    btn.style.width = '100%';
+    btn.style.cursor = 'pointer';
+    
+    if (option.primary) {
+      btn.style.background = 'linear-gradient(180deg, rgba(94,234,212,0.25), rgba(94,234,212,0.15))';
+      btn.style.border = '2px solid rgba(94,234,212,0.5)';
+      btn.style.color = '#5eead4';
+    } else if (option.cancel) {
+      btn.style.background = 'rgba(255,255,255,0.05)';
+      btn.style.border = '1px solid rgba(255,255,255,0.15)';
+      btn.style.color = '#94a3b8';
+    } else {
+      btn.style.background = 'linear-gradient(180deg, rgba(250,204,21,0.25), rgba(250,204,21,0.15))';
+      btn.style.border = '2px solid rgba(250,204,21,0.5)';
+      btn.style.color = '#facc15';
+    }
+    
+    btn.onclick = () => {
+      document.body.removeChild(overlay);
+      callback(option.value);
+    };
+    
+    optionsContainer.appendChild(btn);
+  });
+  
+  box.appendChild(optionsContainer);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+}
+
+/* -------------------- RENDER -------------------- */
+
+function renderFloorCard() {
+  const c = state.floorCard;
+  ui.floorCard.innerHTML = "";
+  ui.floorCard.classList.remove("back");
+  // Show full art for any card when available; no small overlay descriptors
+  const imgPath = getAssetPathForCard(c);
+  if (imgPath) {
+    const img = document.createElement('img');
+    img.src = imgPath;
+    img.alt = cardShort(c);
+    img.className = 'floorImg';
+    ui.floorCard.appendChild(img);
+    ui.floorCard.style.position = 'relative';
+  } else if (c) {
+    const main = document.createElement("div");
+    main.style.fontWeight = "900";
+    main.style.fontSize = "20px";
+    main.style.letterSpacing = ".02em";
+    main.textContent = cardShort(c);
+    ui.floorCard.appendChild(main);
+  }
+  
+  // Update floor badge (pass state for swap info and previous floor value)
+  updateFloorBadge(c, state);
+
+  // Render Floor Status Icons
+  const floorStatus = document.getElementById('floorStatus');
+  const drawStatus = document.getElementById('drawStatus');
+  if (floorStatus && c) {
+    try {
+      floorStatus.innerHTML = '';
+      if (drawStatus) drawStatus.innerHTML = '';
+      const icons = getIconPath(c);
+      
+      const iconsToRender = [];
+      
+      // If swap action is active, only show swap icon (don't show shape)
+      if (state.swapActionType) {
+        iconsToRender.push({ type: 'swap', src: 'Assets/UI/Globals/Swap Icon.png', height: '68px' });
+      } else {
+        // Collect shape icon first (reversed order) - only if no swap action
+        if (icons && icons.shape) {
+          iconsToRender.push({ type: 'shape', src: icons.shape, height: '68px' });
+        }
+      }
+      
+      // Then action/type icon
+      if (icons && icons.action) {
+        iconsToRender.push({ type: 'action', src: icons.action, height: '72px' });
+      }
+      
+      // Then operation icon if there's a pending operation
+      if (state.pendingOp) {
+        const opIconMap = {
+          add: 'Assets/UI/Ops/Operation Symbol Add.png',
+          sub: 'Assets/UI/Ops/Operation Symbol Subtract.png',
+          mul: 'Assets/UI/Ops/Operation Symbol Multiply.png'
+        };
+        const opPath = opIconMap[state.pendingOp.opType];
+        if (opPath) {
+          iconsToRender.push({ type: 'operation', src: opPath, height: '68px' });
+        }
+      }
+      
+      // Then freeze icon if freeze is active
+      if (state.freezeActive) {
+        iconsToRender.push({ type: 'freeze', src: 'Assets/Cards/Backside/Globals/Freeze.png', height: '68px' });
+      }
+      
+      // Then power icon if power is active
+      if (state.powerActive) {
+        iconsToRender.push({ type: 'power', src: 'Assets/Cards/Backside/Globals/Power.png', height: '68px' });
+      }
+      
+      // Render icons: first icon in floorStatus, second icon in drawStatus if available
+      iconsToRender.forEach((iconData, idx) => {
+        // Create container for icon and label (if needed)
+        const iconContainer = document.createElement('div');
+        iconContainer.style.display = 'flex';
+        iconContainer.style.flexDirection = 'column';
+        iconContainer.style.alignItems = 'center';
+        iconContainer.style.gap = '4px';
+        
+        const img = document.createElement('img');
+        img.src = iconData.src;
+        img.style.height = iconData.height;
+        img.style.width = 'auto';
+        img.style.objectFit = 'contain';
+        img.style.flex = '0 0 auto';
+        img.onerror = () => {
+          img.style.display = 'none';
+          console.warn(`Failed to load ${iconData.type} icon:`, iconData.src);
+        };
+        
+        iconContainer.appendChild(img);
+        
+        // Add action-specific labels below icons
+        const labelText = getActionLabel(iconData.type, state);
+        if (labelText) {
+          const label = document.createElement('div');
+          label.style.fontSize = '13px';
+          label.style.fontWeight = '900';
+          label.style.color = '#5eead4';
+          label.style.textShadow = '0 0 8px rgba(94,234,212,0.4)';
+          label.style.letterSpacing = '0.05em';
+          label.style.whiteSpace = 'nowrap';
+          label.textContent = labelText;
+          iconContainer.appendChild(label);
+        }
+        
+        // First icon goes to floorStatus, second to drawStatus
+        if (idx === 0) {
+          floorStatus.appendChild(iconContainer);
+        } else if (idx === 1 && drawStatus) {
+          drawStatus.appendChild(iconContainer);
+        } else {
+          // Additional icons go to floorStatus
+          floorStatus.appendChild(iconContainer);
+        }
+      });
+    } catch(e) {
+      console.error('Error rendering floor status icons:', e);
+      // Gracefully degrade: still show the floor even if icons fail
+      floorStatus.innerHTML = '';
+    }
+  }
+
+
+  const effects = [];
+  if (state.pendingOp) effects.push(`Pending Op: ${OP_ICON[state.pendingOp.opType]} (must play a Number)`);
+  if (state.pendingTakeCount > 0) effects.push(`Take Stack: ${state.pendingTakeCount}`);
+  const frozenList = state.players
+    .filter(p => state.frozen[p.id])
+    .map(p => p.name);
+  if (frozenList.length) effects.push(`Frozen: ${frozenList.join(", ")}`);
+
+  // Render floor info display (moved to top panel)
+  if (ui.floorInfo) {
+    if (effects.length > 0) {
+      ui.floorInfo.textContent = effects.join(" • ");
+    } else {
+      // Show current floor state
+      const shapeStr = state.floorShape ? `${shapeDisplay(state.floorShape)}` : "—";
+      const numStr = (c && c.type === 'number') ? c.value : "—";
+      ui.floorInfo.textContent = `Floor: ${shapeStr} • ${numStr}`;
+    }
+  }
+
+  // Operation result panel (shows last operation result with full detail)
+  if (ui.opResult) {
+    const res = (state.lastOperationResult != null) ? state.lastOperationResult : lastOperationResult;
+    if (res != null && state.lastOperation) {
+      const op = state.lastOperation;
+      const opSymbol = OP_ICON[op.opType] || op.opType;
+      ui.opResult.textContent = `Op: ${op.a} ${opSymbol} ${op.b} = ${op.result} → Floor: ${res}`;
+    } else {
+      ui.opResult.textContent = "";
+    }
+  }
+}
+
+function renderHand() {
+  ui.hand.innerHTML = "";
+  const pid = 0; // You
+  const hand = handDisplayOrder || ((state && state.hands && state.hands[pid]) ? state.hands[pid] : []);
+
+  // Update hand title with player's name
+  const handTitle = document.getElementById('handTitle');
+  if (handTitle && state && state.players && state.players[pid]) {
+    handTitle.textContent = state.players[pid].name;
+  }
+
+  // Use unified legal plays for all card highlighting
+  const plays = getLegalPlays(state, hand);
+  const playableIds = plays.single;
+  
+  // Track operation result cards (playable due to result match, not shape match)
+  const operationResultCards = new Set();
+  for (const [cardId, reason] of plays.reasons.entries()) {
+    if (reason === "result") {
+      operationResultCards.add(cardId);
+    }
+  }
+  
+  const doublePlayIds = new Set(); // Cards that are part of any double-play option (yellow)
+  const doublePlayMoves = new Map(); // Map card ID to all double-play moves it's part of
+  
+  plays.groups.forEach(group => {
+    group.cardIds.forEach(id => {
+      doublePlayIds.add(id);
+      if (!doublePlayMoves.has(id)) doublePlayMoves.set(id, []);
+      doublePlayMoves.get(id).push(group);
+    });
+  });
+  
+  // Carousel: render only visible cards (handStartIndex to handStartIndex + HAND_VISIBLE_COUNT)
+  const totalCards = hand.length;
+  const endIndex = Math.min(handStartIndex + HAND_VISIBLE_COUNT, totalCards);
+  const visibleCards = hand.slice(handStartIndex, endIndex);
+
+  // Update carousel counter
+  if (ui.handCounter) {
+    const displayStart = handStartIndex + 1;
+    const displayEnd = Math.min(handStartIndex + HAND_VISIBLE_COUNT, totalCards);
+    if (totalCards === 0) {
+      ui.handCounter.textContent = "— of —";
+    } else if (displayEnd === 0) {
+      ui.handCounter.textContent = "— of " + totalCards;
+    } else {
+      ui.handCounter.textContent = displayStart + "–" + displayEnd + " of " + totalCards;
+    }
+  }
+
+  // Render visible cards
+  visibleCards.forEach((c) => {
+    const el = document.createElement("button");
+    el.className = "handCard";
+    el.dataset.cardId = c.id; // Store card ID for highlighting
+    if (playableIds.has(c.id)) el.classList.add("playable");
+    
+    // Highlight double-play cards in yellow
+    if (doublePlayIds.has(c.id)) {
+      el.classList.add("doublePlay"); // Yellow: part of a double-play option
+    }
+    
+    // Highlight operation result cards in blue
+    if (operationResultCards.has(c.id) && !playableIds.has(c.id)) {
+      el.classList.add("resultCard"); // Blue: playable due to operation result only
+    }
+
+    const assetPath = getAssetPathForCard(c);
+    if (assetPath) el.classList.add('hasImage');
+    const midContent = assetPath ? `<img src="${assetPath}" class="cardImg" alt="${cardShort(c)}">` : `<div style="font-size:20px;font-weight:800">${renderMid(c)}</div>`;
+
+    // Check if this number card is playable only due to operation result match
+    let resultLabel = "";
+    if (c.type === "number" && operationResultCards.has(c.id) && !playableIds.has(c.id)) {
+      resultLabel = `<div class="resultLabel">(no shape)</div>`;
+    }
+
+    el.innerHTML = `<div class="mid">${midContent}</div>${resultLabel}`;
+
+    el.addEventListener("click", () => {
+      const legalNow = getLegalMoves(state, 0);
+      
+      // Check if this card can be played as part of double-play(s)
+      const doubleMoves = legalNow.filter(m => m.kind === "PLAY_DOUBLE" && Array.isArray(m.cardIds) && m.cardIds.includes(c.id));
+      const canPlaySolo = legalNow.some(m => m.kind === "PLAY" && m.cardId === c.id);
+      
+      // If card can be played as double AND solo, show all options
+      if (doubleMoves.length > 0 && canPlaySolo && c.type === "number") {
+        const options = [{ label: "Play Solo", value: "solo", primary: true }];
+        
+        // Add options for each double-play possibility (2 cards, 3 cards, etc.)
+        doubleMoves.forEach((move, idx) => {
+          const count = move.cardIds.length;
+          options.push({ label: `Play Double (${count} cards)`, value: `double_${idx}` });
+        });
+        
+        options.push({ label: "Cancel", value: "cancel", cancel: true });
+        
+        showChoiceModal(`OPTIONS (${cardShort(c).toUpperCase()})`, options, (choice) => {
+          if (choice === "solo") {
+            applyMove(state, 0, { kind: "PLAY", cardId: c.id });
+          } else if (choice && choice.startsWith("double_")) {
+            const idx = parseInt(choice.split("_")[1]);
+            applyMove(state, 0, doubleMoves[idx]);
+          }
+          // Cancel: do nothing
+        });
+        return;
+      }
+      
+      // If card can only be played as double, show double options
+      if (doubleMoves.length > 0 && !canPlaySolo && c.type === "number") {
+        const options = [];
+        
+        doubleMoves.forEach((move, idx) => {
+          const count = move.cardIds.length;
+          options.push({ label: `Play Double (${count} cards)`, value: `double_${idx}`, primary: idx === 0 });
+        });
+        
+        options.push({ label: "Cancel", value: "cancel", cancel: true });
+        
+        showChoiceModal(`OPTIONS (${cardShort(c).toUpperCase()})`, options, (choice) => {
+          if (choice && choice.startsWith("double_")) {
+            const idx = parseInt(choice.split("_")[1]);
+            applyMove(state, 0, doubleMoves[idx]);
+          }
+          // Cancel: do nothing
+        });
+        return;
+      }
+      
+      // Try to play card solo
+      if (!canPlaySolo) {
+        setNotice("That card isn't playable right now.", "warn");
+        render();
+        return;
+      }
+      
+      applyMove(state, 0, { kind: "PLAY", cardId: c.id });
+    });
+
+    ui.hand.appendChild(el);
+  });
+
+  // Carousel navigation
+  const prevBtn = document.getElementById("handPrevBtn");
+  const nextBtn = document.getElementById("handNextBtn");
+  if (prevBtn) {
+    prevBtn.disabled = handStartIndex === 0;
+    prevBtn.onclick = () => {
+      if (handStartIndex > 0) {
+        handStartIndex--;
+        render();
+      }
+    };
+  }
+  if (nextBtn) {
+    nextBtn.disabled = endIndex >= totalCards;
+    nextBtn.onclick = () => {
+      if (endIndex < totalCards) {
+        handStartIndex++;
+        render();
+      }
+    };
+  }
+  
+  // Update card tracker
+  updateCardTracker(hand, playableIds);
+}
+
+function updateCardTracker(hand, playableIds) {
+  const trackerDiv = document.getElementById('cardTracker');
+  const trackerContent = document.getElementById('trackerContent');
+  const trackerStatus = document.getElementById('trackerStatus');
+  
+  if (!trackerDiv || !trackerContent || !trackerStatus) return;
+  
+  // Count cards by type
+  const counts = {
+    circle: 0,
+    triangle: 0,
+    square: 0,
+    star: 0,
+    power: 0,
+    swap: 0,
+    freeze: 0,
+    take: 0,
+    operation: 0
+  };
+  
+  // Count playable cards by type
+  const playableCounts = {
+    circle: 0,
+    triangle: 0,
+    square: 0,
+    star: 0,
+    power: 0,
+    swap: 0,
+    freeze: 0,
+    take: 0,
+    operation: 0
+  };
+  
+  // Map to store card IDs by type
+  const cardsByType = {
+    circle: [],
+    triangle: [],
+    square: [],
+    star: [],
+    power: [],
+    swap: [],
+    freeze: [],
+    take: [],
+    operation: []
+  };
+  
+  hand.forEach(c => {
+    const isPlayable = playableIds.has(c.id);
+    
+    if (c.shape && counts.hasOwnProperty(c.shape)) {
+      counts[c.shape]++;
+      cardsByType[c.shape].push(c.id);
+      if (isPlayable) playableCounts[c.shape]++;
+    }
+    if (c.type === 'power') {
+      counts.power++;
+      cardsByType.power.push(c.id);
+      if (isPlayable) playableCounts.power++;
+    }
+    if (c.type === 'swap') {
+      counts.swap++;
+      cardsByType.swap.push(c.id);
+      if (isPlayable) playableCounts.swap++;
+    }
+    if (c.type === 'action' && c.action === 'freeze') {
+      counts.freeze++;
+      cardsByType.freeze.push(c.id);
+      if (isPlayable) playableCounts.freeze++;
+    }
+    if (c.type === 'action' && (c.action === 'take1' || c.action === 'take2')) {
+      counts.take++;
+      cardsByType.take.push(c.id);
+      if (isPlayable) playableCounts.take++;
+    }
+    if (c.type === 'op') {
+      counts.operation++;
+      cardsByType.operation.push(c.id);
+      if (isPlayable) playableCounts.operation++;
+    }
+  });
+  
+  // Build tracker content (compact, wider badges)
+  trackerContent.innerHTML = '';
+  
+  const labels = {
+    circle: { text: '●', color: '#ef4444' },
+    triangle: { text: '▲', color: '#22c55e' },
+    square: { text: '■', color: '#3b82f6' },
+    star: { text: '★', color: '#eab308' },
+    power: { text: '⚡', color: '#a855f7' },
+    swap: { text: '🔄', color: '#ffffff' },
+    freeze: { text: '❄️', color: '#ffffff' },
+    take: { text: '📤', color: '#ffffff' },
+    operation: { text: '➕', color: '#ffffff' }
+  };
+  
+  // Sort types: playable first, then by count
+  const sortedTypes = Object.keys(counts).sort((a, b) => {
+    // First by playable count (descending)
+    if (playableCounts[b] !== playableCounts[a]) {
+      return playableCounts[b] - playableCounts[a];
+    }
+    // Then by total count (descending)
+    return counts[b] - counts[a];
+  });
+  
+  let hasAny = false;
+  
+  sortedTypes.forEach(key => {
+    const count = counts[key];
+    const playableCount = playableCounts[key];
+    
+    // Only show badge if we have cards of this type and at least one is playable
+    if (count > 0 && playableCount > 0) {
+      hasAny = true;
+      
+      const badge = document.createElement('span');
+      badge.style.padding = '3px 10px';
+      badge.style.background = 'rgba(255,255,255,.12)';
+      badge.style.borderRadius = '6px';
+      badge.style.whiteSpace = 'nowrap';
+      badge.style.fontSize = '11px';
+      badge.style.cursor = 'pointer';
+      badge.style.transition = 'all .15s ease';
+      badge.style.minWidth = '40px';
+      badge.style.textAlign = 'center';
+      badge.innerHTML = `<span style="color:${labels[key].color}">${labels[key].text}</span>${count}`;
+      badge.dataset.cardType = key;
+      
+      // Add hover effect
+      badge.onmouseenter = () => {
+        badge.style.background = 'rgba(255,255,255,.22)';
+        badge.style.transform = 'scale(1.05)';
+        highlightCardsByType(key, cardsByType[key], true);
+      };
+      badge.onmouseleave = () => {
+        badge.style.background = 'rgba(255,255,255,.12)';
+        badge.style.transform = 'scale(1)';
+        highlightCardsByType(key, cardsByType[key], false);
+      };
+      
+      // Mobile touch support
+      badge.ontouchstart = (e) => {
+        e.preventDefault();
+        badge.style.background = 'rgba(255,255,255,.22)';
+        highlightCardsByType(key, cardsByType[key], true);
+      };
+      badge.ontouchend = (e) => {
+        e.preventDefault();
+        badge.style.background = 'rgba(255,255,255,.12)';
+        highlightCardsByType(key, cardsByType[key], false);
+      };
+      
+      trackerContent.appendChild(badge);
+    }
+  });
+  
+  // Update status message
+  const playableCount = playableIds.size;
+  if (playableCount === 0) {
+    trackerStatus.textContent = 'NO CARDS TO PLAY';
+    trackerStatus.style.color = '#ef4444';
+    trackerStatus.style.fontSize = '11px';
+    trackerStatus.style.fontWeight = '900';
+  } else {
+    trackerStatus.textContent = 'YOU GOT GAME!';
+    trackerStatus.style.color = '#34d399';
+    trackerStatus.style.fontSize = '11px';
+    trackerStatus.style.fontWeight = '900';
+  }
+  
+  // Show tracker only if we have playable cards
+  trackerDiv.style.display = hasAny ? 'flex' : 'none';
+}
+
+function highlightCardsByType(cardType, cardIds, highlight) {
+  const handCards = document.querySelectorAll('.handCard');
+  handCards.forEach(el => {
+    const cardId = el.dataset.cardId;
+    if (cardId && cardIds.includes(parseInt(cardId))) {
+      if (highlight) {
+        el.style.transform = 'scale(1.10)';
+        el.style.zIndex = '10';
+        // Strengthen existing highlight color with brighter, more intense background
+        if (el.classList.contains('playable')) {
+          el.style.boxShadow = '0 0 0 4px rgba(94,234,212,.5), 0 0 16px rgba(94,234,212,.4)';
+          el.style.backgroundColor = 'rgba(94,234,212,.35) !important';
+        } else if (el.classList.contains('doublePlay')) {
+          el.style.boxShadow = '0 0 0 4px rgba(250,204,21,.5), 0 0 16px rgba(250,204,21,.4)';
+          el.style.backgroundColor = 'rgba(250,204,21,.35) !important';
+        } else if (el.classList.contains('resultCard')) {
+          el.style.boxShadow = '0 0 0 4px rgba(96,165,250,.5), 0 0 16px rgba(96,165,250,.4)';
+          el.style.backgroundColor = 'rgba(96,165,250,.35) !important';
+        } else {
+          el.style.boxShadow = '0 0 0 4px rgba(255,255,255,.3), 0 0 12px rgba(255,255,255,.2)';
+          el.style.backgroundColor = 'rgba(255,255,255,.25) !important';
+        }
+      } else {
+        el.style.transform = '';
+        el.style.zIndex = '';
+        el.style.boxShadow = '';
+        el.style.backgroundColor = '';
+      }
+    }
+  });
+}
+
+function updateFloorBadge(card, state) {
+  const floorBadge = document.getElementById('floorStatusBadge');
+  const boardFloorBadge = document.getElementById('boardFloorStatusBadge');
+  if (!floorBadge && !boardFloorBadge) return;
+  
+  const shapeLabels = {
+    circle: { text: '●', color: '#ef4444' },
+    triangle: { text: '▲', color: '#22c55e' },
+    square: { text: '■', color: '#3b82f6' },
+    star: { text: '★', color: '#eab308' }
+  };
+  
+  if (!card) {
+    if (floorBadge) floorBadge.innerHTML = 'FLOOR STATUS';
+    if (boardFloorBadge) boardFloorBadge.innerHTML = 'FLOOR STATUS';
+    return;
+  }
+  
+  let displayText = '';
+  const yellow = '#eab308';
+  
+  // Build display based on card type
+  if (card.type === 'power') {
+    displayText = `<span style="color:${yellow}">POWER</span>`;
+    if (card.shape && shapeLabels[card.shape]) {
+      displayText += ` <span style="color:${shapeLabels[card.shape].color}">${shapeLabels[card.shape].text}</span>`;
+    }
+  } else if (card.type === 'swap') {
+    // Show specific swap action type
+    let swapType = 'SWAP';
+    if (state && state.swapActionType) {
+      if (state.swapActionType === 'reverse') {
+        swapType = 'REVERSE';
+      } else if (state.swapActionType === 'hand') {
+        swapType = 'HAND SWAP';
+      }
+    }
+    displayText = `<span style="color:${yellow}">${swapType}</span>`;
+    if (card.shape && shapeLabels[card.shape]) {
+      displayText += ` <span style="color:${shapeLabels[card.shape].color}">${shapeLabels[card.shape].text}</span>`;
+    }
+  } else if (card.type === 'action') {
+    if (card.action === 'freeze') {
+      displayText = `<span style="color:${yellow}">FREEZE</span>`;
+    } else if (card.action === 'take1') {
+      displayText = `<span style="color:${yellow}">TAKE 1</span>`;
+    } else if (card.action === 'take2') {
+      displayText = `<span style="color:${yellow}">TAKE 2</span>`;
+    }
+    if (card.shape && shapeLabels[card.shape]) {
+      displayText += ` <span style="color:${shapeLabels[card.shape].color}">${shapeLabels[card.shape].text}</span>`;
+    }
+  } else if (card.type === 'op') {
+    // Show specific operation name
+    let opName = 'OP';
+    if (card.op === 'add') opName = 'ADD';
+    else if (card.op === 'sub') opName = 'SUBTRACT';
+    else if (card.op === 'mul') opName = 'MULTIPLY';
+    
+    displayText = `<span style="color:${yellow}">${opName}</span>`;
+    if (card.shape && shapeLabels[card.shape]) {
+      displayText += ` <span style="color:${shapeLabels[card.shape].color}">${shapeLabels[card.shape].text}</span>`;
+    }
+  } else if (card.type === 'number') {
+    // Number card - show shape and value
+    if (card.shape && shapeLabels[card.shape]) {
+      displayText = `<span style="color:${shapeLabels[card.shape].color}">${shapeLabels[card.shape].text}</span> <span style="color:${yellow}">${card.value || ''}</span>`;
+    }
+    
+    // If there's a recent operation result, show both the floor card value and the result
+    if (state && state.lastOperationResult != null && state.lastOperation) {
+      const resultValue = state.lastOperationResult;
+      displayText += ` <span style="color:#666">→</span> <span style="color:${yellow}">RESULT: ${resultValue}</span>`;
+    }
+  }
+  
+  if (displayText) {
+    if (floorBadge) floorBadge.innerHTML = displayText;
+    if (boardFloorBadge) boardFloorBadge.innerHTML = displayText;
+  } else {
+    if (floorBadge) floorBadge.innerHTML = 'FLOOR STATUS';
+    if (boardFloorBadge) boardFloorBadge.innerHTML = 'FLOOR STATUS';
+  }
+}
+
+// Sorting helper: sort player's hand in-place
+function sortPlayerHand(order) {
+  if (!state) return;
+  const hand = state.hands[0];
+  
+  if (order === 'default') {
+    // Keep current order (Smart Filter will apply if enabled)
+    state.turnPhase = 'ACTIVE';
+    render();
+    return;
+  }
+  
+  // Secondary sorting (applied after Smart Filter if enabled)
+  if (order === 'shape') {
+    hand.sort((a,b) => (a.shape || '').localeCompare(b.shape || '') || (a.value||0) - (b.value||0));
+  } else if (order === 'number') {
+    hand.sort((a,b) => (a.type === 'number' ? 0 : 1) - (b.type === 'number' ? 0 : 1) || (a.value||0) - (b.value||0));
+  } else if (order === 'type') {
+    hand.sort((a,b) => (a.type || '').localeCompare(b.type || '') || (a.shape||'').localeCompare(b.shape||'') );
+  } else if (order === 'playable') {
+    // Manual playable-first sort (overrides Smart Filter temporarily)
+    const legal = getLegalMoves(state, 0);
+    const playableIds = new Set(legal.filter(m => m.kind === "PLAY").map(m => m.cardId));
+    legal.filter(m => m.kind === "PLAY_DOUBLE").forEach(m => {
+      playableIds.add(m.cardIdA);
+      playableIds.add(m.cardIdB);
+    });
+    hand.sort((a, b) => {
+      const aPlayable = playableIds.has(a.id) ? 0 : 1;
+      const bPlayable = playableIds.has(b.id) ? 0 : 1;
+      return aPlayable - bPlayable;
+    });
+  }
+  
+  render();
+}
+
+function renderMid(c) {
+  if (c.type === "number") return `${c.value}`;
+  if (c.type === "op") return `${OP_ICON[c.op]}`;
+  return "?";
+}
+
+function renderBot(c) {
+  if (c.type === "number") return `${shapeDisplay(c.shape)} number`;
+  if (c.type === "op") return `Operation`;
+  if (c.type === "action") return `${ACTION_LABEL[c.action]}`;
+  if (c.type === "swap") return `Swap`;
+  if (c.type === "power") return `Power`;
+  return "";
+}
+
+function renderHUD() {
+  ui.turnPill.textContent = `Turn: ${state.players[state.currentPlayer].name}`;
+  ui.deckPill.textContent = `Deck: ${state.drawPile.length}`;
+  // Hand counts for both players
+  const counts = state.players.map(p => state.hands[p.id].length);
+  if (ui.handPill) {
+    ui.handPill.textContent = `${state.players[0].name}: ${counts[0]} • Compound: ${counts[1]}`;
+  }
+}
+
+function render() {
+  // Auto-apply Smart Filter if enabled
+  const smartFilterEl = document.getElementById('smartFilter');
+  if (smartFilterEl && smartFilterEl.checked && state) {
+    const hand = (state.hands && state.hands[0]) ? state.hands[0] : [];
+    const legal = getLegalMoves(state, 0) || [];
+    const playableIds = new Set(legal.filter(m => m.kind === "PLAY").map(m => m.cardId));
+    
+    // Include double-number plays
+    legal.filter(m => m.kind === "PLAY_DOUBLE").forEach(m => {
+      if (Array.isArray(m.cardIds)) {
+        m.cardIds.forEach(id => playableIds.add(id));
+      } else {
+        if (m.cardIdA) playableIds.add(m.cardIdA);
+        if (m.cardIdB) playableIds.add(m.cardIdB);
+      }
+    });
+    
+    // Stable sort: playable cards first, preserve order within groups
+    handDisplayOrder = hand.slice().sort((a, b) => {
+      const aPlayable = playableIds.has(a.id) ? 0 : 1;
+      const bPlayable = playableIds.has(b.id) ? 0 : 1;
+      return aPlayable - bPlayable;
+    });
+  } else {
+    handDisplayOrder = null;
+  }
+  
+  renderHUD();
+  renderFloorCard();
+  renderHand();
+  renderRecent();
+
+  // Show/Hide Grab Opening button when appropriate
+  try {
+    if (ui.grabBtn) {
+      const canGrab = state && state.currentPlayer === 0 && state.openingPhase && isOpenFloorCard(state.floorCard);
+      ui.grabBtn.style.display = canGrab ? 'inline-block' : 'none';
+    }
+  } catch (e) {}
+
+  ui.drawBtn.disabled = (state.currentPlayer !== 0);
+  if (ui.endBtn) ui.endBtn.disabled = (state.currentPlayer !== 0);
+
+  // Helpful notice
+  if (state.currentPlayer !== 0) {
+  } else if (state.pendingOp) {
+    setNotice("You played an Operation. Now you must play a Number to resolve it.", "warn");
+  } else if (state.pendingTakeCount > 0) {
+    setNotice("Take stack active. Play Take1/Take2 to stack, or click Draw to take the stack.", "warn");
+  } else if (state.openingPhase && isOpenFloorCard(state.floorCard)) {
+    setNotice("Opening Open Floor: you may play any card. If Power/Swap is first card, you may grab it.", "muted");
+  } else if (state.openingPhase && openerIsAction(state.floorCard)) {
+    setNotice("Opening Action: shape is set. Match action OR match shape, or draw 1.", "muted");
+  } else {
+    setNotice("Play a card or draw 1.", "muted");
+  }
+
+  // Suggest Swap options if player holds a Swap and opponent has 2 cards
+  try {
+    if (state.currentPlayer === 0 && !state.players[0].isCPU && !state.pendingOp && state.pendingTakeCount === 0) {
+      const hand = state.hands[0];
+      const hasSwap = hand.some(c => c.type === 'swap');
+      const opp = state.players.find(p => p.id !== 0);
+      const oppCount = state.hands[opp.id].length;
+      const now = Date.now();
+      if (hasSwap && oppCount === 2 && (!state.lastSwapSuggestTs || now - state.lastSwapSuggestTs > 9000)) {
+        state.lastSwapSuggestTs = now;
+        showChoicePrompt('(SWAP)', [
+          { key: 'open', label: 'Open Swap Options' },
+          { key: 'dismiss', label: 'Dismiss' }
+        ], (choice) => {
+          if (choice === 'open') {
+            const swapCard = state.hands[0].find(c => c.type === 'swap');
+            if (swapCard) applyMove(state, 0, { kind: 'PLAY', cardId: swapCard.id });
+          }
+        }, true);
+      }
+    }
+  } catch (e) {
+    // ignore UI suggestion errors
+  }
+
+  // AUTO-RESOLVE TAKE STACK: If pendingTakeCount > 0 and current player has no legal Take stacks, auto-draw
+  if (state && state.pendingTakeCount > 0 && state.currentPlayer === 0 && !state.players[0].isCPU) {
+    const legal = getLegalMoves(state, 0);
+    const hasStackMove = legal.some(m => m.kind === "PLAY");
+    if (!hasStackMove) {
+      setNotice("No stacks available. Auto-drawing...", "warn");
+      setTimeout(() => {
+        applyMove(state, 0, { kind: "DRAW_STACK" });
+      }, 300);
+    }
+  }
+}
+
+function renderRecent() {
+  if (!ui.recentHistory) return;
+  const hist = (state.discardHistory || []);
+  // Build items: lastPlayedCard first, then history (newest first)
+  const items = [];
+  if (state.lastPlayedCard) items.push(state.lastPlayedCard);
+  // Append history newest-first (reverse order)
+  const recent = hist.slice(-4).reverse();
+  for (const c of recent) items.push(c);
+  // Include initial floor card if no recent history yet (opening floor shows in recent)
+  if (items.length === 0 && state.floorCard) {
+    items.push(state.floorCard);
+  }
+  
+  // Display as four grouped slots, newest at slots[0]. Show images when available.
+  // Pad with empty slots if fewer than 4 items
+  const slotNodes = [0,1,2,3].map(i => {
+    const c = items[i];
+    if (!c) return `<div class="recentSlot">—</div>`;
+    const p = getAssetPathForCard(c);
+    if (p) return `<div class="recentSlot"><img src="${p}" class="cardImg" alt="${cardShort(c)}"></div>`;
+    return `<div class="recentSlot">${cardShort(c)}</div>`;
+  });
+  ui.recentHistory.innerHTML = slotNodes.join('');
+}
+
+/* -------------------- CPU -------------------- */
+
+function cpuChooseMove() {
+  const pid = state.currentPlayer;
+  const legal = getLegalMoves(state, pid);
+
+  // If a human-owned operation is pending, CPU should not act
+  if (state.pendingOperation && state.pendingOperation.byPlayer === 'human') {
+    return { kind: "WAIT" };
+  }
+
+  // If a Take is pending, prefer stacking if possible
+  if (state.pendingTakeCount > 0) {
+    const stackMove = legal.find(m => m.kind === "PLAY");
+    return stackMove || legal.find(m => m.kind === "DRAW_STACK");
+  }
+
+  // If pending op, play highest number to swing result
+  if (state.pendingOp) {
+    const nums = state.hands[pid].filter(c => c.type === "number");
+    nums.sort((a,b)=>b.value-a.value);
+    if (nums[0]) return { kind:"PLAY", cardId: nums[0].id };
+    return { kind: "DRAW" };
+  }
+
+  // If an operation result is available, prefer playing that result if CPU holds it
+  if (state.lastOperationResult != null) {
+    const match = state.hands[pid].find(c => c.type === 'number' && c.value === state.lastOperationResult);
+    if (match) return { kind: 'PLAY', cardId: match.id };
+  }
+
+  // Opening: if can grab power, do it sometimes
+  const grab = legal.find(m => m.kind === "GRAB_OPENING");
+  if (grab && Math.random() < 0.55) return grab;
+
+  // Prefer playing a card
+  const play = legal.find(m => m.kind === "PLAY");
+  if (play) return play;
+
+  // Otherwise draw
+  return legal.find(m => m.kind === "DRAW") || { kind: "DRAW" };
+}
+
+function maybeCPUTurn() {
+  if (state.players[state.currentPlayer].isCPU) {
+    if (state.pendingOperation && state.pendingOperation.byPlayer === 'human') return;
+    setTimeout(() => {
+      try {
+        const pid = state.currentPlayer;
+        const move = cpuChooseMove();
+
+        // Fix #1: CPU WAIT Deadlock - End turn when CPU waits for human operation
+        if (move && move.kind === "WAIT") {
+          console.warn('[CPU_WAIT] CPU waiting for human operation - ending turn to give control back');
+          // Clear the stale operation and end turn
+          if (state.pendingOp || state.pendingOperation) {
+            state.pendingOp = null;
+            state.pendingOperation = null;
+          }
+          endTurn(state);
+          return;
+        }
+        
+        // Log the move with detailed description
+        try {
+          let logMsg = null;
+          if (move.kind === "PLAY" && move.cardId) {
+            const card = state.hands[pid].find(c => c.id === move.cardId);
+            // Don't log here - applyMove will log it
+            logMsg = null;
+          } else if (move.kind === "PLAY_DOUBLE" && move.cardIds) {
+            // Don't log here either - applyMove handles it
+            logMsg = null;
+          } else if (move.kind === "DRAW") {
+            logMsg = null; // Don't log here - applyMove will log it
+          } else if (move.kind === "DRAW_STACK") {
+            logMsg = `COMPOUND: draws ${state.pendingTakeCount} (take stack)`;
+          } else {
+            logMsg = "COMPOUND: " + move.kind;
+          }
+          if (logMsg) logLine(logMsg);
+        } catch(e) {
+          console.warn('CPU log error (move will execute):', e);
+        }
+        
+        // Execute the move even if logging failed
+        applyMove(state, pid, move);
+      } catch(e) {
+        console.error('CPU turn error:', e);
+        // Force render and try again on next turn
+        render();
+      }
+    }, 450);
+  }
+}
+
+/* -------------------- UI EVENTS -------------------- */
+
+// Hand slider navigation
+const handPrevBtn = document.getElementById('handPrevBtn');
+const handNextBtn = document.getElementById('handNextBtn');
+if (handPrevBtn) {
+  handPrevBtn.addEventListener('click', () => {
+    const hand = document.getElementById('hand');
+    if (hand) hand.scrollLeft -= 130; // Scroll by one card width + gap
+  });
+}
+if (handNextBtn) {
+  handNextBtn.addEventListener('click', () => {
+    const hand = document.getElementById('hand');
+    if (hand) hand.scrollLeft += 130; // Scroll by one card width + gap
+  });
+}
+
+ui.drawBtn.addEventListener("click", () => {
+  if (state.currentPlayer !== 0) return;
+    if (state.pendingTakeCount > 0) {
+      applyMove(state, 0, { kind: "DRAW_STACK" });
+      return;
+    }
+  applyMove(state, 0, { kind: "DRAW" });
+});
+
+// also allow clicking the draw hint label to draw
+const drawHintEl = document.getElementById('drawHint');
+if (drawHintEl) drawHintEl.addEventListener('click', () => {
+  if (state && state.currentPlayer === 0) {
+    if (state.pendingTakeCount > 0) {
+      applyMove(state, 0, { kind: 'DRAW_STACK' });
+      return;
+    }
+    applyMove(state, 0, { kind: 'DRAW' });
+  }
+});
+
+if (ui.grabBtn) {
+  ui.grabBtn.addEventListener('click', () => {
+    if (state && state.currentPlayer === 0 && state.openingPhase && isOpenFloorCard(state.floorCard)) {
+      applyMove(state, 0, { kind: 'GRAB_OPENING' });
+    }
+  });
+}
+
+if (ui.endBtn) {
+  ui.endBtn.addEventListener("click", () => {
+    if (state.currentPlayer !== 0) return;
+    logAction('You', 'end', { message: "You ended your turn." });
+    endTurn(state);
+  });
+}
+
+ui.newBtn.addEventListener("click", () => startNewGame());
+// Hand sort control
+const handSortEl = document.getElementById('handSort');
+if (handSortEl) {
+  handSortEl.addEventListener('change', (e) => {
+    sortPlayerHand(e.target.value);
+  });
+}
+// Smart Filter toggle
+const smartFilterEl = document.getElementById('smartFilter');
+if (smartFilterEl) {
+  smartFilterEl.addEventListener('change', (e) => {
+    localStorage.setItem('smart_filter_enabled', e.target.checked);
+    const currentOrder = handSortEl ? handSortEl.value : 'default';
+    sortPlayerHand(currentOrder);
+  });
+  // Load saved state
+  const saved = localStorage.getItem('smart_filter_enabled');
+  if (saved !== null) {
+    smartFilterEl.checked = saved === 'true';
+  }
+}
+
+ui.clearLogBtn.addEventListener("click", () => {
+  ui.log.innerHTML = "";
+});
+
+/* -------------------- START -------------------- */
+
+function startNewGame() {
+  playSFX('gameStart'); // SFX: Game start
+  ui.drawBtn.disabled = false;
+  if (ui.endBtn) ui.endBtn.disabled = false;
+  state = newGameState();
+  ui.log.innerHTML = "";
+  lastOperationResult = null;
+  
+  // Start music with new random track (UI-only, no gameplay impact)
+  const musicEnabled = localStorage.getItem('music_enabled') !== 'false';
+  if (musicEnabled) {
+    // Stop current track before starting new one
+    if (musicAudio) {
+      musicAudio.pause();
+      musicAudio.currentTime = 0;
+    }
+    const randomIndex = selectRandomTrack();
+    if (randomIndex !== null) {
+      playTrack(randomIndex);
+      if (musicAudio) {
+        musicAudio.play().catch(err => console.log('Music play failed:', err));
+      }
+    }
+  }
+
+  logLine("New game started.");
+  logLine("COMPOUND: I'm ready to play!");
+  logLine(`Opening Floor Card: ${cardShort(state.floorCard)}`);
+
+  // Normalize opener if needed (number/action sets shape immediately)
+  normalizeFloorIfNeeded(state);
+
+  // Show the logo when game starts
+  const recentLogo = document.getElementById('recentLogo');
+  if (recentLogo) {
+    recentLogo.style.display = 'block';
+    recentLogo.src = 'Assets/UI/Logo/Logo.png';
+  }
+
+  render();
+  maybeCPUTurn();
+}
+
+function showTypewriterIntro() {
+  const overlay = document.createElement('div');
+  overlay.className = 'modalOverlay';
+  overlay.style.background = '#000000';
+  overlay.style.cursor = 'pointer';
+  
+  const box = document.createElement('div');
+  box.className = 'modalBox';
+  box.style.background = 'transparent';
+  box.style.border = 'none';
+  box.style.textAlign = 'center';
+  box.style.padding = '200px 40px';
+  box.style.display = 'flex';
+  box.style.flexDirection = 'column';
+  box.style.alignItems = 'center';
+  box.style.justifyContent = 'flex-start';
+  box.style.height = '100%';
+  
+  const textDiv = document.createElement('div');
+  textDiv.id = 'typewriterText';
+  textDiv.style.fontSize = '28px';
+  textDiv.style.fontWeight = '600';
+  textDiv.style.color = 'rgba(94, 234, 212, 0.9)';
+  textDiv.style.minHeight = '60px';
+  textDiv.style.marginBottom = '40px';
+  textDiv.style.fontFamily = 'monospace';
+  textDiv.style.letterSpacing = '1px';
+  
+  box.appendChild(textDiv);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  
+  const mainText = "Hi and welcome to";
+  const nameText = "Compound";
+  let index = 0;
+  const textDiv_el = document.getElementById('typewriterText');
+  let timeoutIds = [];
+  let skipped = false;
+  
+  // Start typewriting sound (respects SFX settings, no unlock gate for intro)
+  if (sfxEnabled) {
+    if (!introTypewritingAudio) {
+      introTypewritingAudio = new Audio(SFX.typewriting);
+      introTypewritingAudio.loop = true;
+    }
+    introTypewritingAudio.volume = (sfxVolume / 100) * 0.25; // Quiet background
+    introTypewritingAudio.currentTime = 0;
+    introTypewritingAudio.play().catch(err => console.log('Typewriting sound autoplay failed:', err));
+  }
+  
+  function stopTypewriting() {
+    if (introTypewritingAudio) {
+      introTypewritingAudio.pause();
+      introTypewritingAudio.currentTime = 0;
+    }
+  }
+  
+  function skipAnimation() {
+    if (skipped) return;
+    skipped = true;
+    timeoutIds.forEach(id => clearTimeout(id));
+    textDiv_el.textContent = mainText + '...';
+    stopTypewriting();
+    setTimeout(() => {
+      if (document.body.contains(overlay)) {
+        document.body.removeChild(overlay);
+      }
+      showWelcome();
+    }, 100);
+  }
+  
+  overlay.addEventListener('click', skipAnimation);
+  
+  function typeMainText() {
+    if (skipped) return;
+    if (index < mainText.length) {
+      textDiv_el.textContent += mainText[index];
+      index++;
+      timeoutIds.push(setTimeout(typeMainText, 120));
+    } else {
+      // Main text done, add suspension dots
+      typeLoadingDots();
+    }
+  }
+  
+  let dotCount = 0;
+  function typeLoadingDots() {
+    if (skipped) return;
+    if (dotCount < 3) {
+      textDiv_el.textContent += '.';
+      dotCount++;
+      timeoutIds.push(setTimeout(typeLoadingDots, 300));
+    } else {
+      // Dots complete, stop typewriting and transition
+      stopTypewriting();
+      timeoutIds.push(setTimeout(() => {
+        if (skipped) return;
+        if (document.body.contains(overlay)) {
+          document.body.removeChild(overlay);
+        }
+        showWelcome();
+      }, 500));
+    }
+  }
+  
+  typeMainText();
+}
+
+function showEasterEggScreen(playerName) {
+  const overlay = document.createElement('div');
+  overlay.className = 'modalOverlay';
+  overlay.style.background = '#000000';
+  overlay.style.display = 'flex';
+  overlay.style.alignItems = 'center';
+  overlay.style.justifyContent = 'center';
+  
+  const box = document.createElement('div');
+  box.style.textAlign = 'center';
+  box.style.padding = '60px 40px';
+  
+  // Main message
+  const message = document.createElement('div');
+  message.style.fontSize = '48px';
+  message.style.fontWeight = 'bold';
+  message.style.color = '#ff6b9d';
+  message.style.marginBottom = '30px';
+  message.style.fontStyle = 'italic';
+  message.textContent = 'I love you';
+  box.appendChild(message);
+  
+  // Mamasita
+  const mamasita = document.createElement('div');
+  mamasita.style.fontSize = '56px';
+  mamasita.style.fontWeight = '900';
+  mamasita.style.color = '#ff1493';
+  mamasita.style.textShadow = '0 0 20px rgba(255, 20, 147, 0.8)';
+  mamasita.style.letterSpacing = '0.05em';
+  mamasita.textContent = 'MAMASITA';
+  box.appendChild(mamasita);
+  
+  // Hearts container
+  const heartsContainer = document.createElement('div');
+  heartsContainer.style.marginTop = '40px';
+  heartsContainer.style.fontSize = '60px';
+  heartsContainer.style.letterSpacing = '15px';
+  
+  const hearts = ['❤️', '💖', '💕', '💗'];
+  let heartIndex = 0;
+  
+  function updateHearts() {
+    heartsContainer.textContent = hearts.map((_, i) => {
+      return (i === heartIndex) ? hearts[heartIndex] : '💓';
+    }).join(' ');
+    heartIndex = (heartIndex + 1) % hearts.length;
+  }
+  
+  updateHearts();
+  const heartInterval = setInterval(updateHearts, 200);
+  
+  box.appendChild(heartsContainer);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  
+  // Auto proceed to game after 3 seconds
+  setTimeout(() => {
+    clearInterval(heartInterval);
+    document.body.removeChild(overlay);
+    
+    const playerNameForGame = 'Mamasita';
+    localStorage.setItem('playerName', playerNameForGame);
+    
+    // Try to play bundled background music on user gesture
+    try{ if (audioEl && audioEl.src) audioEl.play().catch(()=>{}); }catch(e){}
+    
+    // Load asset manifest first, then start game so images are available.
+    loadAssets().then(() => {
+      // If we have a deck-back image in assets, set it as draw button background
+      try{
+        const k = Object.keys(ASSETS.cards || {}).find(x => /backcard|back/i.test(x) || /backcard/i.test(ASSETS.cards[x]||''));
+        const path = k ? ASSETS.cards[k] : null;
+        if (path && ui.drawBtn) ui.drawBtn.style.backgroundImage = `url('${path}')`;
+      }catch(e){}
+      
+      // Update player name in state after it's created
+      setTimeout(() => {
+        if (state && state.players) {
+          state.players[0].name = playerNameForGame;
+        }
+        render();
+      }, 100);
+      
+      startNewGame();
+    }).catch(() => startNewGame());
+  }, 3000);
+}
+
+function showWelcome() {
+  const overlay = document.createElement('div');
+  overlay.className = 'modalOverlay';
+  const box = document.createElement('div');
+  box.className = 'modalBox';
+  box.style.maxHeight = '90vh';
+  box.style.overflowY = 'auto';
+  
+  // Load saved player name from localStorage
+  const savedName = localStorage.getItem('playerName') || '';
+  
+  // Mute Music toggle (top-right)
+  const muteToggle = document.createElement('button');
+  muteToggle.id = 'openingMuteToggle';
+  muteToggle.style.cssText = 'position:absolute;top:12px;right:12px;background:rgba(255,255,255,.08);border:1px solid rgba(94,234,212,.3);border-radius:8px;padding:8px 12px;color:var(--text);font-size:12px;cursor:pointer;';
+  const musicMuted = localStorage.getItem('music_muted') === 'true';
+  muteToggle.textContent = musicMuted ? '🔇 Music Muted' : '🔊 Music On';
+  muteToggle.onclick = () => {
+    const isMuted = localStorage.getItem('music_muted') === 'true';
+    localStorage.setItem('music_muted', !isMuted);
+    muteToggle.textContent = !isMuted ? '🔇 Music Muted' : '🔊 Music On';
+    if (musicAudio) musicAudio.muted = !isMuted;
+  };
+  box.appendChild(muteToggle);
+  
+  // Create animated logo container
+  const logoContainer = document.createElement('div');
+  logoContainer.id = 'welcomeLogoContainer';
+  logoContainer.style.opacity = '0';
+  logoContainer.style.transform = 'scale(0.5)';
+  logoContainer.style.transition = 'all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)';
+  logoContainer.style.marginBottom = '20px';
+  logoContainer.style.textAlign = 'center';
+  logoContainer.style.cursor = 'pointer';
+  
+  const logo = document.createElement('img');
+  logo.src = 'Assets/UI/Logo/Logo.png';
+  logo.alt = 'COMPOUND';
+  logo.style.maxWidth = '260px';
+  logo.style.display = 'block';
+  logo.style.margin = '0 auto';
+  
+  logoContainer.appendChild(logo);
+  box.appendChild(logoContainer);
+  
+  // Content section
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <p style="text-align:center; margin-bottom:14px;"><strong>What's your name?</strong></p>
+    <div style="margin-bottom:14px;">
+      <input type="text" id="playerNameInput" placeholder="Enter your name" style="width:100%;padding:10px;border-radius:8px;border:1px solid rgba(94,234,212,.3);background:rgba(255,255,255,.06);color:var(--text);font-size:14px;box-sizing:border-box;" value="${savedName}" />
+    </div>
+    
+    <!-- Collapsible Accordion Sections -->
+    <div id="openingAccordion" style="margin:16px 0;">
+      <div class="accordion-item">
+        <div class="accordion-header" data-target="rules" style="background:rgba(255,255,255,.06);padding:10px 12px;border-radius:8px;margin-bottom:6px;cursor:pointer;border:1px solid rgba(94,234,212,.2);font-weight:600;font-size:13px;">
+          ▶ Rules
+        </div>
+        <div id="rules" class="accordion-content" style="display:none;padding:10px 12px;margin-bottom:8px;font-size:12px;background:rgba(255,255,255,.03);border-radius:6px;border:1px solid rgba(94,234,212,.1);">
+          Play Number cards matching Floor Shape; Operations act on Floor Number and require a Number to resolve; Take cards stack; Swap has charged behavior when opponent has 2 cards. Use the UI choices to select Swap/Power options.
+        </div>
+      </div>
+      
+      <div class="accordion-item">
+        <div class="accordion-header" data-target="faq" style="background:rgba(255,255,255,.06);padding:10px 12px;border-radius:8px;margin-bottom:6px;cursor:pointer;border:1px solid rgba(94,234,212,.2);font-weight:600;font-size:13px;">
+          ▶ FAQ
+        </div>
+        <div id="faq" class="accordion-content" style="display:none;padding:10px 12px;margin-bottom:8px;font-size:12px;background:rgba(255,255,255,.03);border-radius:6px;border:1px solid rgba(94,234,212,.1);">
+          Double-number play (play two same Numbers together) is only allowed when the pair value equals the current Floor Number.
+        </div>
+      </div>
+      
+      <div class="accordion-item">
+        <div class="accordion-header" data-target="objective" style="background:rgba(255,255,255,.06);padding:10px 12px;border-radius:8px;margin-bottom:6px;cursor:pointer;border:1px solid rgba(94,234,212,.2);font-weight:600;font-size:13px;">
+          ▶ Objective
+        </div>
+        <div id="objective" class="accordion-content" style="display:none;padding:10px 12px;margin-bottom:8px;font-size:12px;background:rgba(255,255,255,.03);border-radius:6px;border:1px solid rgba(94,234,212,.1);">
+          Empty your hand before your opponent does. Play strategically using numbers, operations, and special cards to control the floor and outmaneuver your rival.
+        </div>
+      </div>
+      
+      <div class="accordion-item">
+        <div class="accordion-header" data-target="about" style="background:rgba(255,255,255,.06);padding:10px 12px;border-radius:8px;margin-bottom:6px;cursor:pointer;border:1px solid rgba(94,234,212,.2);font-weight:600;font-size:13px;">
+          ▶ About the Game
+        </div>
+        <div id="about" class="accordion-content" style="display:none;padding:10px 12px;margin-bottom:8px;font-size:12px;background:rgba(255,255,255,.03);border-radius:6px;border:1px solid rgba(94,234,212,.1);">
+          Created by Jonathan Camargo Labeau — OURKIND Games, from Camlab Studios.<br>
+          Coded in Austria. Conceptualized in the USA.<br>
+          Built with the purpose to entertain, educate, and create good times.<br>
+          Part of the Compound Kickstarter Campaign and community.
+        </div>
+      </div>
+    </div>
+    
+    <div class="modalActions">
+        <button id="modalStart" class="btn">Start Game</button>
+      </div>
+  `;
+  box.appendChild(content);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  
+  // Setup accordion click handlers
+  document.querySelectorAll('.accordion-header').forEach(header => {
+    header.onclick = () => {
+      const target = header.getAttribute('data-target');
+      const contentEl = document.getElementById(target);
+      if (contentEl) {
+        const isVisible = contentEl.style.display !== 'none';
+        contentEl.style.display = isVisible ? 'none' : 'block';
+        header.textContent = (isVisible ? '▶ ' : '▼ ') + header.textContent.substring(2);
+      }
+    };
+  });
+  
+  // Animate logo pop in after a brief moment and play intro SFX
+  setTimeout(() => {
+    const logoEl = document.getElementById('welcomeLogoContainer');
+    logoEl.style.opacity = '1';
+    logoEl.style.transform = 'scale(1)';
+    
+    // Play startup and explosion simultaneously (respects SFX settings, no unlock gate for intro)
+    if (sfxEnabled) {
+      // Initialize startup audio if needed
+      if (!introStartupAudio) {
+        introStartupAudio = new Audio(SFX.startup);
+      }
+      // Initialize explosion audio if needed
+      if (!introExplosionAudio) {
+        introExplosionAudio = new Audio(SFX.explosion);
+      }
+      
+      // Set volume based on SFX volume setting
+      const volume = sfxVolume / 100;
+      introStartupAudio.volume = volume;
+      introExplosionAudio.volume = volume;
+      
+      // Reset and play both simultaneously
+      introStartupAudio.currentTime = 0;
+      introExplosionAudio.currentTime = 0;
+      introStartupAudio.play().catch(err => console.log('Startup sound play failed:', err));
+      introExplosionAudio.play().catch(err => console.log('Explosion sound play failed:', err));
+    }
+    
+    // Start music 1 second after logo pop-up (700ms after this timeout)
+    setTimeout(() => {
+      const musicEnabled = localStorage.getItem('music_enabled') !== 'false';
+      const musicMuted = localStorage.getItem('music_muted') === 'true';
+      if (musicEnabled) {
+        if (!musicAudio) {
+          initMusic(); // Initialize the random track
+        }
+        if (musicAudio) {
+          musicAudio.muted = musicMuted;
+          musicAudio.play().catch(err => {
+            console.log('Music autoplay failed (will retry on user interaction):', err);
+            // Set flag to start on next user interaction
+            musicUnlocked = false;
+          });
+        }
+      }
+    }, 700); // 100ms logo animation + 700ms = ~1 second after logo appears
+  }, 100);
+
+  const nameInput = document.getElementById('playerNameInput');
+  const startBtn = document.getElementById('modalStart');
+  
+  // Function to capitalize first letter of each word
+  const capitalizeWords = (str) => {
+    return str.split(' ').map(word => 
+      word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+    ).join(' ');
+  };
+  
+  // Function to submit/start game
+  const submitName = () => {
+    const playerName = (nameInput.value.trim() || 'Player Uno').substring(0, 20);
+    
+    // Check for Easter egg: eva/eva maria/eva-maria (case-insensitive)
+    const normalizedName = playerName.toLowerCase().replace(/\s+/g, ' ');
+    const easterEggNames = ['eva', 'eva maria', 'eva-maria'];
+    const isEasterEgg = easterEggNames.some(name => normalizedName === name);
+    
+    if (isEasterEgg) {
+      // Show Easter egg screen
+      if (document.body.contains(overlay)) {
+        document.body.removeChild(overlay);
+      }
+      showEasterEggScreen(playerName);
+      return;
+    }
+    
+    // Capitalize first letter of each word
+    const formattedName = capitalizeWords(playerName);
+    localStorage.setItem('playerName', formattedName);
+    
+    // Try to play bundled background music on user gesture
+    try{ if (audioEl && audioEl.src) audioEl.play().catch(()=>{}); }catch(e){}
+    
+    // Stop intro music before starting gameplay music
+    if (musicAudio) {
+      musicAudio.pause();
+      musicAudio.currentTime = 0;
+    }
+    
+    document.body.removeChild(overlay);
+    // Load asset manifest first, then start game so images are available.
+    loadAssets().then(() => {
+      // If we have a deck-back image in assets, set it as draw button background
+      try{
+        // prefer any manifest card path that includes 'Back' or 'backcard'
+        const k = Object.keys(ASSETS.cards || {}).find(x => /backcard|back/i.test(x) || /backcard/i.test(ASSETS.cards[x]||''));
+        const path = k ? ASSETS.cards[k] : null;
+        if (path && ui.drawBtn) ui.drawBtn.style.backgroundImage = `url('${path}')`;
+      }catch(e){}
+      
+      // Update player name in state after it's created
+      setTimeout(() => {
+        if (state && state.players) {
+          state.players[0].name = playerName;
+        }
+        render();
+      }, 100);
+      
+      startNewGame();
+    }).catch(() => startNewGame());
+  };
+  
+  // Focus and select name input
+  setTimeout(() => nameInput.focus(), 100);
+  
+  // Allow Enter key to start
+  nameInput.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') submitName();
+  });
+
+  // Make logo clickable to submit
+  logoContainer.addEventListener('click', submitName);
+
+  startBtn.addEventListener('click', submitName);
+}
+
+// Music/sound helpers
+let audioEl = null;
+function createAudioElement(url, autoplay = false){
+  if (audioEl) {
+    audioEl.src = url || audioEl.src;
+    if (autoplay && audioEl.src) audioEl.play().catch(()=>{});
+    return audioEl;
+  }
+  audioEl = document.createElement('audio');
+  audioEl.id = 'bgMusic';
+  audioEl.loop = true;
+  audioEl.controls = true;
+  audioEl.style.position = 'fixed';
+  audioEl.style.right = '8px';
+  audioEl.style.bottom = '8px';
+  audioEl.style.zIndex = 9999;
+  audioEl.src = url || '';
+  document.body.appendChild(audioEl);
+  if (autoplay && audioEl.src) audioEl.play().catch(()=>{});
+  return audioEl;
+}
+function setupMusic(url){ return createAudioElement(url, true); }
+function stopMusic(){ if (audioEl) try{ audioEl.pause(); audioEl.currentTime = 0; }catch(e){} }
+
+// Simple click sound via WebAudio
+let _ac = null;
+function playClick(){
+  try{
+    if (!_ac) _ac = new (window.AudioContext || window.webkitAudioContext)();
+    const o = _ac.createOscillator();
+    const g = _ac.createGain();
+    o.type = 'sine'; o.frequency.value = 880;
+    g.gain.value = 0.08;
+    o.connect(g); g.connect(_ac.destination);
+    o.start(); o.stop(_ac.currentTime + 0.08);
+  }catch(e){}
+}
+
+// Select random track (avoiding immediate repeat)
+function selectRandomTrack() {
+  if (MUSIC_PLAYLIST.length === 0) return null;
+  if (MUSIC_PLAYLIST.length === 1) return 0;
+  
+  let randomIndex;
+  do {
+    randomIndex = Math.floor(Math.random() * MUSIC_PLAYLIST.length);
+  } while (randomIndex === lastTrackIndex && MUSIC_PLAYLIST.length > 1);
+  
+  lastTrackIndex = randomIndex;
+  return randomIndex;
+}
+
+// Play specific track by index
+function playTrack(index) {
+  if (index < 0 || index >= MUSIC_PLAYLIST.length) return;
+  
+  const wasPlaying = musicAudio && !musicAudio.paused;
+  const volume = musicAudio ? musicAudio.volume : 0.5;
+  const muted = musicAudio ? musicAudio.muted : false;
+  
+  // Create new Audio element for selected track
+  musicAudio = new Audio(MUSIC_PLAYLIST[index]);
+  musicAudio.volume = volume;
+  musicAudio.muted = muted;
+  currentTrackIndex = index;
+  
+  // Auto-play next track when current ends
+  musicAudio.onended = () => {
+    const nextIndex = selectRandomTrack();
+    if (nextIndex !== null) {
+      playTrack(nextIndex);
+      // Auto-play the next track
+      if (musicAudio) {
+        musicAudio.play().catch(err => console.log('Auto-play next track failed:', err));
+      }
+    }
+  };
+  
+  // Resume playback if was playing before
+  if (wasPlaying) {
+    musicAudio.play().catch(err => console.log('Play failed:', err));
+  }
+  
+}
+
+function initMusic() {
+  const enabled = localStorage.getItem('music_enabled') !== 'false'; // default true
+  const autostart = localStorage.getItem('music_autostart') !== 'false'; // default true
+  const muted = localStorage.getItem('music_muted') === 'true';
+  const volume = parseInt(localStorage.getItem('music_volume') || '50');
+
+  // Set defaults if not set
+  if (localStorage.getItem('music_enabled') === null) localStorage.setItem('music_enabled', 'true');
+  if (localStorage.getItem('music_autostart') === null) localStorage.setItem('music_autostart', 'true');
+  if (localStorage.getItem('music_muted') === null) localStorage.setItem('music_muted', 'false');
+
+  if (!enabled) return;
+
+  // Select and create audio for random track (DO NOT play yet)
+  const randomIndex = selectRandomTrack();
+  if (randomIndex === null) return;
+  
+  musicAudio = new Audio(MUSIC_PLAYLIST[randomIndex]);
+  musicAudio.volume = volume / 100;
+  musicAudio.muted = muted;
+  currentTrackIndex = randomIndex;
+  
+  // Auto-play next track when current ends
+  musicAudio.onended = () => {
+    const nextIndex = selectRandomTrack();
+    if (nextIndex !== null) {
+      playTrack(nextIndex);
+      // Auto-play the next track immediately
+      if (musicAudio) {
+        musicAudio.play().catch(err => console.log('Auto-play next track failed:', err));
+      }
+    }
+  };
+
+}
+
+function unlockMusicOnce() {
+  if (!musicAudio || musicUnlocked) return;
+
+  const autostart = localStorage.getItem('music_autostart') === 'true';
+  if (!autostart) return;
+
+  musicAudio.play()
+    .then(() => {
+      musicUnlocked = true;
+      const toggleBtn = document.getElementById('musicToggle');
+    })
+    .catch(() => {
+    });
+}
+
+// One-time unlock on first interaction
+['click', 'touchstart', 'keydown'].forEach(evt => {
+  document.addEventListener(evt, unlockMusicOnce, { once: true });
+});
+
+function initMusicUI() {
+  const toggleBtn = document.getElementById('musicToggle');
+  const nextBtn = document.getElementById('musicNext');
+  const volumeSlider = document.getElementById('musicVolume');
+  const settingsBtn = document.getElementById('musicSettings');
+  const settingsPanel = document.getElementById('musicSettingsPanel');
+  const enabledCheckbox = document.getElementById('musicEnabled');
+  const autostartCheckbox = document.getElementById('musicAutostart');
+  const mutedCheckbox = document.getElementById('musicMuted');
+
+  if (!toggleBtn || !volumeSlider || !settingsBtn) return;
+
+  // Load settings
+  const musicEnabled = localStorage.getItem('music_enabled') !== 'false';
+  const musicAutostart = localStorage.getItem('music_autostart') !== 'false';
+  const musicMuted = localStorage.getItem('music_muted') === 'true';
+  const savedVolume = parseInt(localStorage.getItem('music_volume') || '50');
+
+  enabledCheckbox.checked = musicEnabled;
+  autostartCheckbox.checked = musicAutostart;
+  mutedCheckbox.checked = musicMuted;
+  volumeSlider.value = savedVolume;
+
+  // Play/Pause toggle
+  toggleBtn.onclick = () => {
+    if (!musicAudio) {
+      initMusic(); // Create if needed
+      if (!musicAudio) return;
+    }
+    if (!enabledCheckbox.checked) {
+      alert('Enable music in settings first');
+      return;
+    }
+    if (musicAudio.paused) {
+      musicAudio.play().catch(err => console.log('Play failed:', err));
+    } else {
+      musicAudio.pause();
+    }
+  };
+
+  // Next Track button
+  if (nextBtn) {
+    nextBtn.onclick = () => {
+      if (!musicAudio) {
+        initMusic(); // Create if needed
+        if (!musicAudio) return;
+      }
+      if (!enabledCheckbox.checked) {
+        alert('Enable music in settings first');
+        return;
+      }
+      const nextIndex = selectRandomTrack();
+      if (nextIndex !== null) {
+        playTrack(nextIndex);
+        if (!musicAudio.paused) {
+          musicAudio.play().catch(err => console.log('Play failed:', err));
+        }
+      }
+    };
+  }
+
+  // Volume control
+  volumeSlider.oninput = () => {
+    if (!musicAudio) return;
+    const vol = parseInt(volumeSlider.value);
+    musicAudio.volume = vol / 100;
+    musicAudio.muted = false;
+    localStorage.setItem('music_volume', vol);
+    if (mutedCheckbox.checked) {
+      mutedCheckbox.checked = false;
+      localStorage.setItem('music_muted', 'false');
+    }
+  };
+
+  // Settings panel toggle
+  settingsBtn.onclick = (e) => {
+    e.stopPropagation();
+    settingsPanel.style.display = settingsPanel.style.display === 'none' ? 'block' : 'none';
+  };
+
+  // Close settings when clicking outside
+  document.addEventListener('click', (e) => {
+    if (!settingsPanel.contains(e.target) && e.target !== settingsBtn) {
+      settingsPanel.style.display = 'none';
+    }
+  });
+
+  // Save settings on change
+  enabledCheckbox.onchange = () => {
+    localStorage.setItem('music_enabled', enabledCheckbox.checked);
+    if (!enabledCheckbox.checked && musicAudio && !musicAudio.paused) {
+      musicAudio.pause();
+    }
+  };
+
+  autostartCheckbox.onchange = () => {
+    localStorage.setItem('music_autostart', autostartCheckbox.checked);
+  };
+
+  mutedCheckbox.onchange = () => {
+    localStorage.setItem('music_muted', mutedCheckbox.checked);
+    if (musicAudio) {
+      musicAudio.muted = mutedCheckbox.checked;
+    }
+  };
+
+  // SFX Controls
+  const sfxEnabledCheckbox = document.getElementById('sfxEnabled');
+  const sfxVolumeSlider = document.getElementById('sfxVolume');
+  const sfxVolumeLabel = document.getElementById('sfxVolumeLabel');
+  
+  if (sfxEnabledCheckbox && sfxVolumeSlider) {
+    // Load SFX settings
+    sfxEnabled = localStorage.getItem('sfx_enabled') !== 'false'; // default true
+    sfxVolume = parseInt(localStorage.getItem('sfx_volume') || '70');
+    
+    sfxEnabledCheckbox.checked = sfxEnabled;
+    sfxVolumeSlider.value = sfxVolume;
+    if (sfxVolumeLabel) sfxVolumeLabel.textContent = `${sfxVolume}%`;
+    
+    // Save SFX settings
+    sfxEnabledCheckbox.onchange = () => {
+      sfxEnabled = sfxEnabledCheckbox.checked;
+      localStorage.setItem('sfx_enabled', sfxEnabled);
+    };
+    
+    sfxVolumeSlider.oninput = () => {
+      sfxVolume = parseInt(sfxVolumeSlider.value);
+      localStorage.setItem('sfx_volume', sfxVolume);
+      if (sfxVolumeLabel) sfxVolumeLabel.textContent = `${sfxVolume}%`;
+    };
+  }
+
+  // Update button icon on play/pause
+  if (musicAudio) {
+  }
+}
+
+// ============= GAME STARTUP =============
+// Load assets and start the game
+loadAssets().then(() => {
+  initMusic(); // Arm music (doesn't play yet)
+  showTypewriterIntro();
+  initMusicUI();
+  
+  // Setup in-game accordion handlers
+  document.querySelectorAll('.accordion-header-game').forEach(header => {
+    header.onclick = () => {
+      const target = header.getAttribute('data-target');
+      const contentEl = document.getElementById(target);
+      if (contentEl) {
+        const isVisible = contentEl.style.display !== 'none';
+        contentEl.style.display = isVisible ? 'none' : 'block';
+        header.textContent = (isVisible ? '▶ ' : '▼ ') + header.textContent.substring(2);
+      }
+    };
+  });
+});

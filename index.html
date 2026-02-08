@@ -1,0 +1,1058 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no,maximum-scale=1" />
+  <meta name="apple-mobile-web-app-capable" content="true" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#000000" />
+  <title>COMPOUND (v2) - Mobile Prototype</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="openingCinematic">
+  <!-- Background Color Overlay -->
+  <div id="bgColorOverlay"></div>
+  
+  <!-- Tutorial Overlay (hidden by default) -->
+  <div id="tutorialOverlay" class="isHidden" aria-hidden="true">
+    <div class="tutorialCard">
+      <div class="tutorialHeader">
+        <h2 id="tutorialTitle">Welcome to COMPOUND</h2>
+        <button id="tutorialCloseBtn" class="tutorialCloseBtn" aria-label="Close"></button>
+      </div>
+      <div class="tutorialBody">
+        <div id="tutorialVisualPanel" class="tutorialVisualPanel">
+        </div>
+        <div class="tutorialTextPanel">
+          <img id="tutorialIconImg" class="tutorialIcon" src="" alt="" style="display:none;">
+          <div id="tutorialContent" class="tutorialContent">
+            <p>Learn the basics before you begin...</p>
+          </div>
+          <div id="tutorialExampleRow" class="tutorialExampleRow"></div>
+          <div class="tutorialNavRow">
+            <button id="tutorialBackBtn" class="tutorialNavBtn tutorialNavArrow" aria-label="Back"></button>
+            <button id="tutorialNextBtn" class="tutorialNavBtn tutorialNavArrow" aria-label="Next"></button>
+            <button id="tutorialSkipBtn" class="tutorialJumpBtn tutorialSecondary">Skip</button>
+            <button id="tutorialPlayBtn" class="tutorialJumpBtn tutorialPrimary" style="display:none;">Play</button>
+          </div>
+          <img id="tutorialPanelLogo" class="tutorialPanelLogo" src="Assets/UI/Logo/Logo.webp" alt="COMPOUND">
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <div class="gameViewport">
+    <div class="gameStage">
+      <!-- Portrait rotation hint (only visible on narrow screens) -->
+      <div class="rotateHint">
+        <div class="rotateHintContent">
+          <div class="rotateIcon">ðŸ“±</div>
+          <div class="rotateText">Rotate phone for best play</div>
+        </div>
+      </div>
+  
+      <div class="app">
+        <!-- Tabletop surface -->
+        <div class="tableScene">
+      <!-- Top: Logo + New Game + HUD -->
+      <header class="topbar">
+        <div class="topbarSpacer"></div>
+        <div class="topRightHUD" id="topRightHUD">
+          <div class="watermarkTitle">COMPOUND <span class="watermarkVersion">v2</span></div>
+          <div class="topRightControls">
+            <button id="newBtn" style="background:none;border:none;color:#34d399;cursor:pointer;font-weight:600;font-size:10px;padding:0;text-transform:uppercase;letter-spacing:0.5px;">New Game</button>
+            <button id="topRightMenuBtn" class="menuButton" title="Menu" aria-label="Menu">˜°</button>
+          </div>
+          <div class="topRightMenu" id="topRightMenu">
+            <!-- RULES AND GUIDE -->
+            <div id="guideRulesBtn" style="font-size: 10px; font-weight: 600; color: var(--accent); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+              <span>Rules and Guide</span>
+            </div>
+            
+            <!-- PLAYERS SELECTION -->
+            <div class="menuRow" style="margin-bottom: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1);">
+              <span class="menuLabel" style="color: var(--accent); font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px;">Players</span>
+              <select id="topbarPlayerCount" style="background:#000000;border:1px solid rgba(94,234,212,.3);border-radius:4px;color:#ffffff;font-size:9px;padding:2px 4px;cursor:pointer;">
+                <option value="2" style="background:#000000;color:#ffffff;">2p</option>
+                <option value="3" style="background:#000000;color:#ffffff;">3p</option>
+                <option value="4" style="background:#000000;color:#ffffff;">4p</option>
+              </select>
+            </div>
+            
+            <!-- SORTING AND VIEW SECTION -->
+            <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1);">
+              <div id="playSettingsHeader" style="font-size: 10px; font-weight: 600; color: var(--accent); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+                <span id="playSettingsArrow" style="transition: transform 0.2s ease;">–¶</span>
+                <span>Sorting and View</span>
+              </div>
+              
+              <div id="playSettingsContent" style="display: none;">
+                <button class="menuItem" data-hand-sort="number" type="button">Number selection</button>
+                <button class="menuItem" data-hand-sort="type" type="button">Type selection</button>
+                <label class="menuToggle">
+                  <input type="checkbox" id="smartFilter" checked>
+                  <span>Smart Filter</span>
+                </label>
+              </div>
+            </div>
+            
+            <!-- STYLE SECTION -->
+            <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1);">
+              <div id="personalizeHeader" style="font-size: 10px; font-weight: 600; color: var(--accent); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; cursor: pointer; display: flex; align-items: center; gap: 6px;">
+                <span id="personalizeArrow" style="transition: transform 0.2s ease;">–¶</span>
+                <span>Style</span>
+              </div>
+              
+              <div id="personalizeContent" style="display: none;">
+                <div class="menuRow">
+                  <span class="menuLabel" style="font-size: 9px; font-weight: 600;">BG Color</span>
+                  <input type="range" id="bgColorSlider" min="0" max="100" value="0" style="width: 100%; cursor: pointer; margin-top: 4px;">
+                </div>
+                
+                <div class="menuRow" style="margin-top: 8px;">
+                  <span class="menuLabel" style="font-size: 9px; font-weight: 600;">Table Color</span>
+                  <input type="range" id="tableColorSlider" min="0" max="100" value="0" style="width: 100%; cursor: pointer; margin-top: 4px;">
+                </div>
+                
+                <button class="menuItem" id="changeFontBtn" type="button" style="margin-top: 8px;">Change Font Styles</button>
+              </div>
+            </div>
+            
+            <!-- GAME SPEED SECTION -->
+            <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1);">
+              <div class="menuRow">
+                <span class="menuLabel" style="color: var(--accent); font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px;">Game Speed</span>
+                <select id="gameSpeedSelect" style="background:#000000;border:1px solid rgba(94,234,212,.3);border-radius:4px;color:#ffffff;font-size:9px;padding:2px 4px;cursor:pointer;">
+                  <option value="fast" style="background:#000000;color:#ffffff;">Fast</option>
+                  <option value="normal" style="background:#000000;color:#ffffff;">Normal</option>
+                  <option value="slow" style="background:#000000;color:#ffffff;">Slow</option>
+                </select>
+              </div>
+            </div>
+            
+            <button class="menuItem" id="resetAllBtn" type="button" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.1); color: #fb7185;">Reset All Settings</button>
+            
+            <select id="handSort" title="Sort hand" class="menuHiddenSelect" style="font-size:10px;padding:3px 6px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.2);border-radius:6px;color:var(--text);cursor:pointer;">
+              <option value="default">Order: Default</option>
+              <option value="playable">Order: Playable First</option>
+              <option value="shape">Order: Shape</option>
+              <option value="number">Order: Number</option>
+              <option value="type">Order: Type</option>
+            </select>
+          </div>
+        </div>
+        
+        <div class="hud">
+          <!-- Hidden pills kept for game.js -->
+          <span style="position:absolute;left:-9999px;">
+            <div class="pill" id="turnPill">Turn: €”</div>
+            <div class="pill" id="dirPill">Dir: †’</div>
+            <div class="pill" id="deckPill">Deck: €”</div>
+            <div class="pill" id="handPill">You: €” €¢ Opp: €”</div>
+          </span>
+        </div>
+      </header>
+
+      <!-- SEAT LAYER: All player seats (independent from table animations) -->
+      <div id="seatLayer">
+        <!-- OPPONENT HAND ZONE (top) - visual only, fanned -->
+        <div class="opponentZone">
+          <div class="opponentHand" id="opponentHandDisplay"></div>
+        </div>
+        
+        <!-- Opponent turn indicator light -->
+        <div id="oppTurnIndicator" class="oppTurnIndicator">
+          <div class="turnLight"></div>
+          <span class="turnText">CPU 2 TURN</span>
+        </div>
+
+        <!-- LEFT SEAT (Player 3) -->
+        <div class="seatLeft">
+          <div class="seatTurnIndicator" id="leftTurnIndicator">
+            <div class="turnLight"></div>
+            <span class="turnText">CPU 4 TURN</span>
+          </div>
+          <div class="seatLabel">CPU 4</div>
+          <div class="seatHandOuter">
+            <div class="seatHand" id="player3HandDisplay"></div>
+          </div>
+          <div class="seatCount" id="player3Count">0</div>
+        </div>
+
+        <!-- RIGHT SEAT (Player 4) -->
+        <div class="seatRight">
+          <div class="seatTurnIndicator" id="rightTurnIndicator">
+            <div class="turnLight"></div>
+            <span class="turnText">CPU 2 TURN</span>
+          </div>
+          <div class="seatLabel">CPU 2</div>
+          <div class="seatHandOuter">
+            <div class="seatHand" id="player4HandDisplay"></div>
+          </div>
+          <div class="seatCount" id="player4Count">0</div>
+        </div>
+      </div>
+
+      <!-- TABLE LAYER: Center table (can animate/transform independently) -->
+      <div id="tableLayer">
+        <!-- CENTER TABLE ZONE -->
+        <div class="centerZone">
+        <!-- Floor and Draw cards -->
+        <div class="cardArea">
+          <div class="stack">
+            <div class="stackLabel">FLOOR</div>
+            <div class="card big" id="floorCard"></div>
+          </div>
+
+          <div class="stack">
+            <div class="stackLabel">DRAW</div>
+            <button class="card big back" id="drawBtn"></button>
+            <div class="drawHint" id="drawHint">DRAW</div>
+            <button class="btn tiny" id="grabBtn" style="margin-top:8px; display:none">Grab Opening</button>
+          </div>
+        </div>
+
+        <!-- Recent cards area (right of floor/draw) -->
+        <div class="recentArea">
+          <div class="recentWrap">
+            <div class="stackLabel" style="font-size:10px;margin-bottom:6px;">Recently Played</div>
+            <div class="recent" id="recentHistory"></div>
+          </div>
+        </div>
+
+        <!-- Logo container (far right) -->
+        <div class="logoContainer">
+          <img src="Assets/UI/Logo/Logo.webp" alt="COMPOUND" class="recentLogo" id="recentLogo" style="display:none;">
+          <!-- Superscript badge overlay -->
+          <div class="superscriptBadge" id="superscriptBadge">
+            <div class="badgeContent">
+              <div class="badgeNumber" id="badgeNumber">€”</div>
+              <div class="badgeLabel" id="badgeLabel">€”</div>
+            </div>
+          </div>
+        </div>
+        </div>
+        <!-- End centerZone -->
+      </div>
+      <!-- End tableLayer -->
+
+      <!-- STATUS & OPERATION RESULT DISPLAY (minimal, clean) -->
+      <div class="statusDisplay">
+        <!-- Hidden status elements kept for game.js -->
+        <span style="position:absolute;left:-9999px;">
+          <div id="boardFloorStatusBadge"></div>
+          <div id="floorInfo">Floor: €” €¢ €”</div>
+          <div id="floorStatus"></div>
+          <div id="drawStatus"></div>
+          <div id="effectsMeta" class="meta"></div>
+        </span>
+        <!-- Only show operation result (styled minimally) -->
+        <div id="opResult" style="margin-top:8px;"></div>
+      </div>
+
+      <!-- RULES & FAQ (hidden for clean UI, kept in DOM) -->
+      <div id="uiHidden" aria-hidden="true">
+      <div id="gameInfoAccordion" style="margin-top:12px;background:rgba(0,0,0,.15);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:12px;max-height:240px;overflow-y:auto;">
+        <div class="accordion-item">
+          <div class="accordion-header-game" data-target="rulesGame" style="background:rgba(0,0,0,.2);padding:8px 10px;border-radius:6px;margin-bottom:6px;cursor:pointer;border:1px solid rgba(255,255,255,.15);font-weight:600;font-size:11px;">
+            –¶ Rules
+          </div>
+          <div id="rulesGame" class="accordion-content" style="display:none;padding:8px 10px;margin-bottom:6px;font-size:10px;background:rgba(0,0,0,.1);border-radius:4px;border:1px solid rgba(255,255,255,.08);line-height:1.4;">
+            <strong>Goal:</strong> Empty your hand before your opponent.<br><br>
+            <strong>Card Types:</strong><br>
+            €¢ <strong>Numbers</strong> (0€“9): Play to match Floor Shape.<br>
+            €¢ <strong>Operations</strong> (Add, Subtract, Multiply): Modify Floor Number; you play it and resolve it with a Number.<br>
+            €¢ <strong>Actions</strong> (Freeze, Take1, Take2): Special effects on the floor or opponent turn.<br>
+            €¢ <strong>Swap:</strong> Reverse turn order; charged if opponent has exactly 2 cards.<br>
+            €¢ <strong>Power:</strong> Set the Floor Shape to any of your choice.<br><br>
+            <strong>On Your Turn:</strong> Play a card (Number matching Floor Shape, Operation, Action, Swap, or Power) OR Draw 1.<br><br>
+            <strong>Number Plays:</strong> Single numbers always match by shape. Play multiple numbers (doubles, triples) only when:<br>
+            €¢ Their sum equals Floor Number, OR<br>
+            €¢ You're resolving an Operation and the sum matches the result target.<br>
+            When playing multiple number shapes, you choose which shape becomes the new Floor.<br><br>
+            <strong>Operations:</strong> Play †’ opponent cannot interfere †’ you play a Number to resolve it †’ result (0€“9) becomes new Floor Number. Results wrap at 10 (ones digit).<br><br>
+            <strong>Freeze:</strong> Opponent must respond: Freeze any shape, discard 3 different Operations, discard 2 matching Operations, OR play another Freeze to pass it back. Otherwise, draw 1 and lose turn.<br><br>
+            <strong>Take1/Take2:</strong> Cards stack with no canceling. When you receive Takes, you draw, then cannot play that turn. New Floor Shape becomes the last Take played.<br><br>
+            <strong>Swap:</strong> Reverses turn order. Charged Swap (opponent has 2 cards): opponent may reverse back. Cannot cancel Freeze/Take. Cannot be your final card to win; must burn it for a bottom deck card.<br><br>
+            <strong>Power:</strong> Sets Floor Shape. Can be your final winning card.<br><br>
+            <strong>Opening Floor:</strong> If opener is Power/Swap/Operation, grab options appear. Power/Swap may be grabbed as first card only. Operations cannot be grabbed; floor stays open until a Number establishes it.
+          </div>
+        </div>
+        
+        <div class="accordion-item">
+          <div class="accordion-header-game" data-target="faqGame" style="background:rgba(0,0,0,.2);padding:8px 10px;border-radius:6px;margin-bottom:6px;cursor:pointer;border:1px solid rgba(255,255,255,.15);font-weight:600;font-size:11px;">
+            –¶ FAQ
+          </div>
+          <div id="faqGame" class="accordion-content" style="display:none;padding:8px 10px;margin-bottom:6px;font-size:10px;background:rgba(0,0,0,.1);border-radius:4px;border:1px solid rgba(255,255,255,.08);line-height:1.4;">
+            <strong>What's Allowed:</strong><br>
+            €¢ Play one card per turn, or draw 1 if you can't play.<br>
+            €¢ Play a Number matching Floor Shape (single or multiple if sum rules apply).<br>
+            €¢ Play Operations, Freeze, Take, Swap, or Power when legal.<br>
+            €¢ During Freeze response, choose one counter option or draw 1.<br><br>
+            <strong>What's NOT Allowed:</strong><br>
+            €¢ Play multiple Numbers unless their sum matches Floor Number or Operation result target.<br>
+            €¢ Cancel a Take stack with Swap, Power, or Operations.<br>
+            €¢ Chain multiple Operations in one turn (one resolves immediately).<br>
+            €¢ Use Swap as your final card to win (you must burn it for a bottom card instead).<br>
+            €¢ Grab Take/Freeze openers (only Power/Swap as first card).<br>
+            €¢ Play Operations as your last card (you must draw instead).<br>
+            €¢ Play an Operation without resolving it immediately with a Number.
+          </div>
+        </div>
+        
+        <div class="accordion-item">
+          <div class="accordion-header-game" data-target="objectiveGame" style="background:rgba(0,0,0,.2);padding:8px 10px;border-radius:6px;margin-bottom:6px;cursor:pointer;border:1px solid rgba(255,255,255,.15);font-weight:600;font-size:11px;">
+            –¶ Objective
+          </div>
+          <div id="objectiveGame" class="accordion-content" style="display:none;padding:8px 10px;margin-bottom:6px;font-size:10px;background:rgba(0,0,0,.1);border-radius:4px;border:1px solid rgba(255,255,255,.08);line-height:1.4;">
+            <strong>Be the First to Empty Your Hand</strong><br><br>
+            Play Numbers that match the Floor Shape, use Operations to shift the Floor Number, and deploy Freeze, Take, Swap, and Power strategically. React to your opponent's moves, manage stacked Takes, and control the floor shape to force them to draw while you play toward victory.
+          </div>
+        </div>
+        
+        <div class="accordion-item">
+          <div class="accordion-header-game" data-target="aboutGame" style="background:rgba(0,0,0,.2);padding:8px 10px;border-radius:6px;margin-bottom:6px;cursor:pointer;border:1px solid rgba(255,255,255,.15);font-weight:600;font-size:11px;">
+            –¶ About
+          </div>
+          <div id="aboutGame" class="accordion-content" style="display:none;padding:8px 10px;margin-bottom:6px;font-size:10px;background:rgba(0,0,0,.1);border-radius:4px;border:1px solid rgba(255,255,255,.08);line-height:1.4;">
+            Created by Jonathan Camargo Labeau €” OURKIND Games, from Camlab Studios.<br>
+            Coded in Austria. Conceptualized in the USA.<br>
+            Built with the purpose to entertain, educate, and create good times.<br>
+            Part of the Compound Kickstarter Campaign and community.
+          </div>
+        </div>
+      </div>
+      </div>
+      <!-- End uiHidden -->
+
+      <div class="notice" id="notice"></div>
+
+      <!-- LOG PANEL (collapsible) -->
+      <div class="logPanel">
+        <div class="panelHeader">
+          <div class="panelTitle">Log</div>
+          <button class="btn tiny secondary" id="logToggleBtn">ˆ’</button>
+          <button class="btn tiny secondary" id="clearLogBtn">Clear</button>
+        </div>
+        <div class="log" id="log"></div>
+      </div>
+
+      <!-- PLAYER HAND ZONE (bottom) - fanned -->
+      <div class="playerZone">
+        <!-- Turn indicator light -->
+        <div id="turnIndicator" class="turnIndicator">
+          <div class="turnLight"></div>
+          <span class="turnText">YOUR TURN</span>
+        </div>
+        
+        <!-- Hidden tracker elements kept for game.js -->
+        <div style="position:absolute;left:-9999px;">
+          <div id="trackerStatus"></div>
+          <div id="cardTracker">
+            <div id="trackerContent"></div>
+          </div>
+          <div id="floorStatusBadge">FLOOR STATUS</div>
+        </div>
+        
+        <div class="handInfo handInfoBottom">
+          <span class="panelTitle" id="handTitle">Your Hand</span>
+          <span class="panelSub" id="handCounter">Holding <strong>7</strong></span>
+        </div>
+        <div class="handContainer">
+          <button id="handPrevBtn" class="carouselBtn" title="Previous cards">€¹</button>
+          <div class="hand" id="hand"></div>
+          <button id="handNextBtn" class="carouselBtn" title="Next cards">€º</button>
+        </div>
+      </div>
+    </div>
+    <!-- End tableScene -->
+      </div>
+
+      <!-- OurKind Games Logo (bottom left) -->
+      <div id="ourkindLogo" style="position:absolute;bottom:-55px;left:-30px;z-index:999;opacity:0.4;transition:opacity 0.2s ease;cursor:pointer;" onmouseenter="this.style.opacity='0.8'" onmouseleave="this.style.opacity='0.4'">
+        <img src="Assets/UI/OurKind/ChatGPT Image Jan 22, 2026, 07_57_22 PM.webp" alt="OurKind Games" style="width:233px;height:auto;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.3));">
+      </div>
+
+      <!-- Simple floating music control at bottom -->
+      <div id="musicControl" style="position:absolute;bottom:12px;right:12px;z-index:1000;background:transparent;border:none;border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px;box-shadow:none;">
+        <button id="musicToggle" style="background:none;border:none;font-size:20px;cursor:pointer;padding:4px;line-height:1;color:white;transition:color 0.2s ease;" title="Play/Pause">–¶</button>
+        <button id="musicNext" style="background:none;border:none;font-size:18px;cursor:pointer;padding:4px;line-height:1;color:white;transition:color 0.2s ease;" title="Next Track">­</button>
+        <input type="range" id="musicVolume" min="0" max="100" value="50" style="width:80px;cursor:pointer;" title="Volume">
+        <button id="musicSettings" style="background:none;border:none;font-size:16px;cursor:pointer;padding:4px;line-height:1;color:white;transition:color 0.2s ease;" title="Settings">š™</button>
+      </div>
+
+      <!-- Settings panel (hidden by default) -->
+      <div id="musicSettingsPanel" style="display:none;position:absolute;bottom:60px;right:12px;z-index:1001;background:rgba(18,24,38,0.98);border:1px solid rgba(94,234,212,.35);border-radius:12px;padding:14px;box-shadow:0 4px 16px rgba(0,0,0,0.4);min-width:200px;">
+        <div style="font-size:13px;font-weight:600;margin-bottom:10px;color:#e7eefc;">Audio Settings</div>
+        
+        <!-- Music Section -->
+        <div style="margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid rgba(94,234,212,.2);">
+          <div style="font-size:11px;font-weight:600;margin-bottom:6px;color:#5eead4;text-transform:uppercase;letter-spacing:0.5px;">Music</div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:#a7b3cc;margin-bottom:8px;cursor:pointer;">
+            <input type="checkbox" id="musicEnabled" checked style="cursor:pointer;">
+            <span>Enable Music</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:#a7b3cc;margin-bottom:8px;cursor:pointer;">
+            <input type="checkbox" id="musicAutostart" style="cursor:pointer;">
+            <span>Auto-start on load</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:#a7b3cc;cursor:pointer;">
+            <input type="checkbox" id="musicMuted" style="cursor:pointer;">
+            <span>Start muted</span>
+          </label>
+        </div>
+        
+        <!-- SFX Section -->
+        <div>
+          <div style="font-size:11px;font-weight:600;margin-bottom:6px;color:#5eead4;text-transform:uppercase;letter-spacing:0.5px;">Sound Effects</div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:#a7b3cc;margin-bottom:8px;cursor:pointer;">
+            <input type="checkbox" id="sfxEnabled" checked style="cursor:pointer;">
+            <span>Enable SFX</span>
+          </label>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+            <span style="font-size:11px;color:#a7b3cc;">Volume:</span>
+            <input type="range" id="sfxVolume" min="0" max="100" value="70" style="flex:1;cursor:pointer;">
+            <span id="sfxVolumeLabel" style="font-size:11px;color:#a7b3cc;min-width:32px;">70%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // === FIXED DESIGN STAGE AUTO-FIT SCALING ===
+    // Scales the entire 1600x765 game canvas to fit viewport without clipping
+    (function() {
+      const STAGE_WIDTH = 1600;
+      const STAGE_HEIGHT = 765;
+      const PADDING_HORIZONTAL = 16; // Reduced side padding for larger view
+      const PADDING_TOP = 40; // More padding on top for better centering
+      const PADDING_BOTTOM = 8; // Minimal bottom padding
+      const VERTICAL_OFFSET = 0.58; // Shifted slightly up (58% from top)
+      const SCALE_BOOST = 1.25; // 25% increase for better visibility
+
+      // Detect if device is mobile
+      function isMobileDevice() {
+        return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || 
+               window.innerWidth < 768;
+      }
+
+      function fitGameStage() {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const isMobile = isMobileDevice();
+
+        // Compute scale to fit with horizontal padding
+        const scaleX = (vw - PADDING_HORIZONTAL * 2) / STAGE_WIDTH;
+        
+        // For vertical, account for the offset positioning and asymmetric padding
+        // Bottom space available: vh - (vh * offset + scaled_height/2) must be >= PADDING_BOTTOM
+        // scaled_height/2 <= vh * (1 - offset) - PADDING_BOTTOM
+        const availableBottom = vh * (1 - VERTICAL_OFFSET) - PADDING_BOTTOM;
+        const scaleYBottom = (availableBottom * 2) / STAGE_HEIGHT;
+        
+        // Top space available: (vh * offset - scaled_height/2) must be >= PADDING_TOP
+        // scaled_height/2 <= vh * offset - PADDING_TOP
+        const availableTop = vh * VERTICAL_OFFSET - PADDING_TOP;
+        const scaleYTop = (availableTop * 2) / STAGE_HEIGHT;
+        
+        const scaleY = Math.min(scaleYBottom, scaleYTop);
+        let scale = Math.min(scaleX, scaleY);
+        
+        // Apply boost for better visibility (slightly reduce on mobile to preserve space)
+        scale = scale * (isMobile ? 1.15 : SCALE_BOOST);
+
+        // Apply scale via CSS variable
+        document.documentElement.style.setProperty('--uiScale', scale);
+        
+        // Mark document as mobile for responsive CSS
+        if (isMobile) {
+          document.documentElement.setAttribute('data-mobile', 'true');
+        } else {
+          document.documentElement.removeAttribute('data-mobile');
+        }
+      }
+
+      window.addEventListener('load', fitGameStage);
+      window.addEventListener('resize', fitGameStage);
+      window.addEventListener('orientationchange', fitGameStage);
+      
+      // Prevent pinch zoom on mobile (for better UX in full-screen games)
+      document.addEventListener('touchmove', function(e) {
+        if (e.touches.length > 1) {
+          e.preventDefault();
+        }
+      }, { passive: false });
+
+      // Initial fit
+      fitGameStage();
+    })();
+
+    // === INITIAL COLORS (Background pure black, Table 8% lighter) ===
+    (function() {
+      const overlay = document.getElementById('bgColorOverlay');
+      const tableScene = document.querySelector('.tableScene');
+      
+      // Background: pure black
+      if (overlay) {
+        overlay.style.opacity = 0;
+      }
+      
+      // Table: 8% lighter than black = rgb(20, 20, 20)
+      if (tableScene) {
+        tableScene.style.background = 'rgb(20, 20, 20)';
+      }
+    })();
+
+    // === RESET ALL SETTINGS ===
+    (function() {
+      const resetBtn = document.getElementById('resetAllBtn');
+      if (!resetBtn) return;
+
+      resetBtn.addEventListener('click', () => {
+        // Reset sliders
+        const bgSlider = document.getElementById('bgColorSlider');
+        const tableSlider = document.getElementById('tableColorSlider');
+        
+        if (bgSlider) {
+          bgSlider.value = 0;
+          bgSlider.dispatchEvent(new Event('input'));
+        }
+        
+        if (tableSlider) {
+          tableSlider.value = 0;
+          tableSlider.dispatchEvent(new Event('input'));
+        }
+        
+        // Reset fonts - remove inline styles
+        const selectors = [
+          '.watermarkTitle',
+          '.watermarkVersion',
+          '#newBtn',
+          '.menuButton',
+          '.menuItem',
+          '.menuToggle',
+          '.menuLabel',
+          '.pill',
+          '.card',
+          '.handCard',
+          '.recentCard',
+          '.floorCard',
+          '.deckCount',
+          '.seatName',
+          '.playerName',
+          '.topbar',
+          '.hud',
+          'select',
+          'button',
+          '.opResult',
+          '.accordion-header-game',
+          '.accordion-content',
+          'body',
+          '.app',
+          '.tableScene'
+        ];
+
+        selectors.forEach(selector => {
+          const elements = document.querySelectorAll(selector);
+          elements.forEach(el => {
+            el.style.fontFamily = '';
+          });
+        });
+        
+        // Reset to initial colors (pure black background, 8% lighter table)
+        const overlay = document.getElementById('bgColorOverlay');
+        const tableScene = document.querySelector('.tableScene');
+        
+        if (overlay) {
+          overlay.style.opacity = 0;
+        }
+        
+        if (tableScene) {
+          tableScene.style.background = 'rgb(20, 20, 20)';
+        }
+        
+        // Reset COMPOUND and New Game colors
+        const compoundTitle = document.querySelector('.watermarkTitle');
+        const compoundVersion = document.querySelector('.watermarkVersion');
+        const newGameBtn = document.getElementById('newBtn');
+        
+        if (compoundTitle) {
+          compoundTitle.style.color = '';
+        }
+        if (compoundVersion) {
+          compoundVersion.style.color = '';
+        }
+        if (newGameBtn) {
+          newGameBtn.style.color = '';
+        }
+      });
+    })();
+
+    // === GUIDE & RULES BUTTON ===
+    (function() {
+      const guideBtn = document.getElementById('guideRulesBtn');
+      if (!guideBtn) return;
+
+      guideBtn.addEventListener('click', () => {
+        // Close the menu first
+        const menu = document.getElementById('topRightMenu');
+        if (menu) menu.classList.remove('show');
+        
+        // Open the tutorial
+        if (typeof window.openTutorial === 'function') {
+          window.openTutorial();
+        }
+      });
+    })();
+
+    // === SORTING AND VIEW SECTION TOGGLE ===
+    (function() {
+      const header = document.getElementById('playSettingsHeader');
+      const content = document.getElementById('playSettingsContent');
+      const arrow = document.getElementById('playSettingsArrow');
+      
+      if (!header || !content || !arrow) return;
+
+      header.addEventListener('click', () => {
+        const isOpen = content.style.display !== 'none';
+        
+        if (isOpen) {
+          content.style.display = 'none';
+          arrow.style.transform = 'rotate(0deg)';
+        } else {
+          content.style.display = 'block';
+          arrow.style.transform = 'rotate(90deg)';
+        }
+      });
+    })();
+
+    // === SYNC PLAYER DROPDOWN WITH NEW GAME COLOR ===
+    (function() {
+      const playerSelect = document.getElementById('topbarPlayerCount');
+      const tableSlider = document.getElementById('tableColorSlider');
+      
+      if (!playerSelect || !tableSlider) return;
+
+      function updatePlayerSelectHoverColor() {
+        const sliderValue = parseFloat(tableSlider.value);
+        
+        // Invert the colors: white background with dark text
+        const style = document.createElement('style');
+        const styleId = 'playerSelectHoverStyle';
+        let styleElement = document.getElementById(styleId);
+        
+        if (styleElement) {
+          styleElement.remove();
+        }
+        
+        styleElement = document.createElement('style');
+        styleElement.id = styleId;
+        styleElement.textContent = `
+          #topbarPlayerCount option:hover {
+            background: #ffffff !important;
+            color: #000000 !important;
+          }
+        `;
+        document.head.appendChild(styleElement);
+      }
+      
+      tableSlider.addEventListener('input', updatePlayerSelectHoverColor);
+      updatePlayerSelectHoverColor();
+    })();
+
+    // === STYLE SECTION TOGGLE ===
+    (function() {
+      const header = document.getElementById('personalizeHeader');
+      const content = document.getElementById('personalizeContent');
+      const arrow = document.getElementById('personalizeArrow');
+      
+      if (!header || !content || !arrow) return;
+
+      header.addEventListener('click', () => {
+        const isOpen = content.style.display !== 'none';
+        
+        if (isOpen) {
+          content.style.display = 'none';
+          arrow.style.transform = 'rotate(0deg)';
+        } else {
+          content.style.display = 'block';
+          arrow.style.transform = 'rotate(90deg)';
+        }
+      });
+    })();
+
+    // === BACKGROUND COLOR SLIDER ===
+    (function() {
+      const slider = document.getElementById('bgColorSlider');
+      const overlay = document.getElementById('bgColorOverlay');
+      
+      if (!slider || !overlay) return;
+
+      // Color palette: black †’ colors †’ white
+      const colorStops = [
+        { pos: 0, color: [0, 0, 0] },           // Black (original)
+        { pos: 10, color: [20, 10, 40] },       // Deep purple
+        { pos: 20, color: [25, 15, 60] },       // Purple
+        { pos: 30, color: [15, 35, 80] },       // Blue
+        { pos: 40, color: [10, 60, 90] },       // Bright blue
+        { pos: 50, color: [15, 80, 80] },       // Cyan
+        { pos: 60, color: [80, 60, 90] },       // Lavender
+        { pos: 70, color: [120, 50, 80] },      // Magenta
+        { pos: 80, color: [140, 80, 60] },      // Rose
+        { pos: 90, color: [180, 160, 140] },    // Light beige
+        { pos: 100, color: [255, 255, 255] }    // White
+      ];
+
+      function interpolateColor(value) {
+        // Find the two color stops to interpolate between
+        let lowerStop = colorStops[0];
+        let upperStop = colorStops[colorStops.length - 1];
+        
+        for (let i = 0; i < colorStops.length - 1; i++) {
+          if (value >= colorStops[i].pos && value <= colorStops[i + 1].pos) {
+            lowerStop = colorStops[i];
+            upperStop = colorStops[i + 1];
+            break;
+          }
+        }
+        
+        // Calculate interpolation factor
+        const range = upperStop.pos - lowerStop.pos;
+        const factor = range === 0 ? 0 : (value - lowerStop.pos) / range;
+        
+        // Interpolate RGB values
+        const r = Math.round(lowerStop.color[0] + (upperStop.color[0] - lowerStop.color[0]) * factor);
+        const g = Math.round(lowerStop.color[1] + (upperStop.color[1] - lowerStop.color[1]) * factor);
+        const b = Math.round(lowerStop.color[2] + (upperStop.color[2] - lowerStop.color[2]) * factor);
+        
+        return `rgb(${r}, ${g}, ${b})`;
+      }
+
+      function updateBackground(value) {
+        const color = interpolateColor(value);
+        
+        // Apply uniform color across entire background
+        if (value === 0) {
+          overlay.style.opacity = 0;
+        } else {
+          overlay.style.background = color;
+          overlay.style.opacity = 1;
+        }
+      }
+
+      // Update on slider change
+      slider.addEventListener('input', (e) => {
+        updateBackground(parseFloat(e.target.value));
+      });
+
+      // Initialize
+      updateBackground(0);
+    })();
+
+    // === TABLETOP COLOR SLIDER ===
+    (function() {
+      const slider = document.getElementById('tableColorSlider');
+      const tableScene = document.querySelector('.tableScene');
+      const compoundTitle = document.querySelector('.watermarkTitle');
+      const compoundVersion = document.querySelector('.watermarkVersion');
+      const newGameBtn = document.getElementById('newBtn');
+      
+      if (!slider || !tableScene) return;
+
+      // Color palette: black †’ colors †’ white
+      const colorStops = [
+        { pos: 0, color: [20, 20, 20] },        // 8% lighter than black
+        { pos: 10, color: [30, 20, 45] },       // Deep purple
+        { pos: 20, color: [35, 25, 70] },       // Purple
+        { pos: 30, color: [25, 45, 90] },       // Blue
+        { pos: 40, color: [20, 70, 100] },      // Bright blue
+        { pos: 50, color: [25, 90, 90] },       // Cyan
+        { pos: 60, color: [90, 70, 100] },      // Lavender
+        { pos: 70, color: [130, 60, 90] },      // Magenta
+        { pos: 80, color: [150, 90, 70] },      // Rose
+        { pos: 90, color: [190, 170, 150] },    // Light beige
+        { pos: 100, color: [255, 255, 255] }    // White
+      ];
+
+      function interpolateColor(value) {
+        let lowerStop = colorStops[0];
+        let upperStop = colorStops[colorStops.length - 1];
+        
+        for (let i = 0; i < colorStops.length - 1; i++) {
+          if (value >= colorStops[i].pos && value <= colorStops[i + 1].pos) {
+            lowerStop = colorStops[i];
+            upperStop = colorStops[i + 1];
+            break;
+          }
+        }
+        
+        const range = upperStop.pos - lowerStop.pos;
+        const factor = range === 0 ? 0 : (value - lowerStop.pos) / range;
+        
+        const r = Math.round(lowerStop.color[0] + (upperStop.color[0] - lowerStop.color[0]) * factor);
+        const g = Math.round(lowerStop.color[1] + (upperStop.color[1] - lowerStop.color[1]) * factor);
+        const b = Math.round(lowerStop.color[2] + (upperStop.color[2] - lowerStop.color[2]) * factor);
+        
+        return `rgb(${r}, ${g}, ${b})`;
+      }
+
+      function updateTableColor(value) {
+        const color = interpolateColor(value);
+        tableScene.style.background = color;
+        
+        // Update COMPOUND title: 0% original †’ 50% white †’ 75% white †’ 100% black
+        if (compoundTitle) {
+          let r, g, b, opacity;
+          
+          if (value <= 50) {
+            // First phase: original rgba(255,255,255,0.2) †’ white rgba(255,255,255,1.0)
+            const progress = value / 50; // 0 to 1
+            r = 255;
+            g = 255;
+            b = 255;
+            opacity = 0.2 + (0.8 * progress); // 0.2 to 1.0
+          } else if (value <= 75) {
+            // Second phase: stay white
+            r = 255;
+            g = 255;
+            b = 255;
+            opacity = 1.0;
+          } else {
+            // Third phase: white rgba(255,255,255,1.0) †’ black rgba(0,0,0,1.0)
+            const progress = (value - 75) / 25; // 0 to 1
+            r = Math.round(255 - (255 * progress));
+            g = Math.round(255 - (255 * progress));
+            b = Math.round(255 - (255 * progress));
+            opacity = 1.0;
+          }
+          
+          compoundTitle.style.color = `rgba(${r}, ${g}, ${b}, ${opacity})`;
+        }
+        
+        // Update version: 0% original †’ 50% white †’ 75% white †’ 100% black
+        if (compoundVersion) {
+          let r, g, b, opacity;
+          
+          if (value <= 50) {
+            const progress = value / 50;
+            r = 255;
+            g = 255;
+            b = 255;
+            opacity = 0.45 + (0.55 * progress); // 0.45 to 1.0
+          } else if (value <= 75) {
+            r = 255;
+            g = 255;
+            b = 255;
+            opacity = 1.0;
+          } else {
+            const progress = (value - 75) / 25;
+            r = Math.round(255 - (255 * progress));
+            g = Math.round(255 - (255 * progress));
+            b = Math.round(255 - (255 * progress));
+            opacity = 1.0;
+          }
+          
+          compoundVersion.style.color = `rgba(${r}, ${g}, ${b}, ${opacity})`;
+        }
+        
+        // Update New Game button: 0% green †’ 50% white †’ 75% white †’ 100% blue
+        if (newGameBtn) {
+          let r, g, b;
+          
+          if (value <= 50) {
+            // First phase: green rgb(52, 211, 153) †’ white rgb(255, 255, 255)
+            const progress = value / 50; // 0 to 1
+            r = Math.round(52 + (203 * progress));   // 52 †’ 255
+            g = Math.round(211 + (44 * progress));   // 211 †’ 255
+            b = Math.round(153 + (102 * progress));  // 153 †’ 255
+          } else if (value <= 75) {
+            // Second phase: stay white
+            r = 255;
+            g = 255;
+            b = 255;
+          } else {
+            // Third phase: white rgb(255, 255, 255) †’ blue rgb(30, 100, 255)
+            const progress = (value - 75) / 25; // 0 to 1
+            r = Math.round(255 - (225 * progress));  // 255 †’ 30
+            g = Math.round(255 - (155 * progress));  // 255 †’ 100
+            b = 255; // stays at 255
+          }
+          
+          newGameBtn.style.color = `rgb(${r}, ${g}, ${b})`;
+        }
+        
+        // === MUSIC CONTROLS COLOR SWITCH AT 50% ===
+        const musicControlSelectors = [
+          '#musicToggle',       // Music play/pause button
+          '#musicNext',         // Music next track button
+          '#musicSettings'      // Music settings button
+        ];
+        
+        musicControlSelectors.forEach(selector => {
+          const elements = document.querySelectorAll(selector);
+          elements.forEach(el => {
+            if (value >= 50) {
+              el.style.color = '#000000';
+            } else {
+              el.style.color = '#ffffff';
+            }
+          });
+        });
+        
+        // === TEXT COLOR SWITCH AT 85% ===
+        // Change deck labels (Draw, Floor), player names, holding text, and recent cards text to black
+        const textElementSelectors = [
+          '.stackLabel',        // Deck labels (DRAW, FLOOR)
+          '.seatLabel',         // Player seat names
+          '#handTitle',         // "Your Hand" title
+          '#handCounter',       // "Holding X" counter
+          '.handInfoBottom',    // Hand info with counter
+          '.recentLogo',        // Recent cards logo
+          '#recentHistory',     // Recent history text
+          '.recentArea',        // Recent cards area text
+          '.recentWrap',        // Recent cards wrapper text
+          '.recentLastLabel',   // Last card played label (gray text)
+          '.lastText',          // "LAST CARD" green text
+          '.deckCount',         // Deck counters
+          '#drawHint',          // Draw hint text
+          '.playerZone',        // Player zone text
+          '#seatLeft',          // Seat left label
+          '#seatRight'          // Seat right label
+        ];
+        
+        textElementSelectors.forEach(selector => {
+          const elements = document.querySelectorAll(selector);
+          elements.forEach(el => {
+            if (value >= 85) {
+              el.style.color = '#000000';
+            } else {
+              el.style.color = '';
+            }
+          });
+        });
+        
+        // === EQUATION TEXT COLOR AT 65% ===
+        // Operation equation overlay elements
+        const equationSelectors = [
+          '.opEqCycleEquation',   // Equation text (e.g., "5 + 3 = 8")
+          '.opEqCyclePlayable',   // "or can play any X" text
+          '.opEqOverlayTop',      // Top overlay container
+          '.opEqOverlayBottom',   // Bottom overlay container
+          '.opEqLabel',           // "Play any [shape]" label
+          '.opNum',               // Number elements in equation
+          '.opSymbol',            // Operator symbols (+, -, Ã—)
+          '.opEquals',            // Equals sign
+          '.opResultOnes',        // Result ones digit
+          '.opResultTens',        // Result tens digit
+          '.opCheckmark',         // Checkmark symbol
+          '.opPending'            // Pending ? symbol
+        ];
+        
+        equationSelectors.forEach(selector => {
+          const elements = document.querySelectorAll(selector);
+          elements.forEach(el => {
+            if (value >= 65) {
+              el.style.color = '#000000';
+            } else {
+              el.style.color = '';
+            }
+          });
+        });
+        
+        // Turn action message box (shows what each player did)
+        const turnActionMsg = document.getElementById('turnActionMessage');
+        if (turnActionMsg) {
+          if (value >= 75) {
+            turnActionMsg.style.color = '#000000';
+            turnActionMsg.style.background = 'rgba(255, 255, 255, 0.85)';
+            turnActionMsg.style.borderColor = 'rgba(0, 0, 0, 0.3)';
+            turnActionMsg.style.textShadow = 'none';
+          } else {
+            turnActionMsg.style.color = '';
+            turnActionMsg.style.background = '';
+            turnActionMsg.style.borderColor = '';
+            turnActionMsg.style.textShadow = '';
+          }
+        }
+      }
+
+      slider.addEventListener('input', (e) => {
+        updateTableColor(parseFloat(e.target.value));
+      });
+
+      // Initialize with original color
+      updateTableColor(0);
+    })();
+
+    // === CHANGE FONT STYLES BUTTON ===
+    (function() {
+      const btn = document.getElementById('changeFontBtn');
+      if (!btn) return;
+
+      // Available fonts from the imported Google Fonts
+      const fonts = [
+        'Orbitron',
+        'Press Start 2P',
+        'Share Tech Mono',
+        'Oxanium',
+        'Audiowide',
+        'Quantico',
+        'Chakra Petch',
+        'VT323',
+        'system-ui',
+        'monospace'
+      ];
+
+      function getRandomFont() {
+        return fonts[Math.floor(Math.random() * fonts.length)];
+      }
+
+      function randomizeFonts() {
+        // Select all text elements on the table
+        const selectors = [
+          '.watermarkTitle',
+          '.watermarkVersion',
+          '#newBtn',
+          '.menuButton',
+          '.menuItem',
+          '.menuToggle',
+          '.menuLabel',
+          '.pill',
+          '.card',
+          '.handCard',
+          '.recentCard',
+          '.floorCard',
+          '.deckCount',
+          '.seatName',
+          '.playerName',
+          '.topbar',
+          '.hud',
+          'select',
+          'button',
+          '.opResult',
+          '.accordion-header-game',
+          '.accordion-content',
+          'body',
+          '.app',
+          '.tableScene'
+        ];
+
+        selectors.forEach(selector => {
+          const elements = document.querySelectorAll(selector);
+          elements.forEach(el => {
+            const randomFont = getRandomFont();
+            el.style.fontFamily = `'${randomFont}', sans-serif`;
+          });
+        });
+      }
+
+      btn.addEventListener('click', () => {
+        randomizeFonts();
+      });
+    })();
+  </script>
+  <script src="game.js"></script>
+</body>
+</html>
+
